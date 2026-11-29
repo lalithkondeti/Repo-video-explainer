@@ -1,0 +1,131 @@
+{
+  "version": 1,
+  "repo": { "name": "Full Stack FastAPI Template", "tagline": "FastAPI backend, React frontend, PostgreSQL, Docker Compose" },
+  "settings": { "targetSeconds": 90, "captions": true, "narration": false },
+  "sections": [
+    {
+      "id": "overview",
+      "title": "Overview",
+      "durationSeconds": 9,
+      "narration": "A ready-made full stack web app: a FastAPI backend, a React frontend, and PostgreSQL, wired together with login, users and items out of the box.",
+      "content": {
+        "summary": "A production-ready template: FastAPI backend, React frontend, PostgreSQL and Docker Compose.",
+        "problem": "Every new web app rebuilds auth, database access, an API client and deployment.",
+        "audience": "Teams starting a new Python + React web application"
+      }
+    },
+    {
+      "id": "tech-stack",
+      "title": "Tech Stack",
+      "durationSeconds": 9,
+      "narration": "Python and FastAPI with SQLModel on the backend, TypeScript, React and Vite on the frontend, PostgreSQL for data, Docker Compose and GitHub Actions around it.",
+      "content": {
+        "groups": [
+          { "label": "Backend", "items": ["Python", "FastAPI", "SQLModel", "Pydantic", "Alembic"] },
+          { "label": "Frontend", "items": ["TypeScript", "React", "Vite", "TanStack Router", "Tailwind CSS"] },
+          { "label": "Data", "items": ["PostgreSQL"] },
+          { "label": "Infrastructure", "items": ["Docker Compose", "Traefik", "GitHub Actions"] }
+        ]
+      }
+    },
+    {
+      "id": "architecture",
+      "title": "Architecture",
+      "durationSeconds": 18,
+      "narration": "The React routes call a client that is generated from the backend's OpenAPI schema. It talks HTTP to the FastAPI routers, which use CRUD helpers and core settings and security. SQLModel maps the models onto PostgreSQL.",
+      "content": {
+        "nodes": [
+          { "id": "routes", "label": "React routes", "detail": "pages and layouts", "path": "frontend/src/routes/" },
+          { "id": "client", "label": "Generated client", "detail": "from the OpenAPI schema", "path": "frontend/src/client/" },
+          { "id": "api", "label": "API routers", "detail": "login, users, items", "path": "backend/app/api/routes/" },
+          { "id": "crud", "label": "CRUD + models", "detail": "SQLModel tables", "path": "backend/app/crud.py" },
+          { "id": "core", "label": "Core", "detail": "config, DB, security", "path": "backend/app/core/" },
+          { "id": "db", "label": "PostgreSQL", "detail": "users and items" }
+        ],
+        "edges": [
+          { "from": "routes", "to": "client" },
+          { "from": "client", "to": "api", "label": "HTTP /api/v1" },
+          { "from": "api", "to": "crud" },
+          { "from": "api", "to": "core" },
+          { "from": "crud", "to": "core", "label": "hashing" },
+          { "from": "crud", "to": "db", "label": "SQLModel" }
+        ]
+      }
+    },
+    {
+      "id": "key-concepts",
+      "title": "Key Concepts",
+      "durationSeconds": 9,
+      "narration": "Four ideas to know: JWT access tokens for auth, a generated TypeScript client, SQLModel classes as both schema and table, and Alembic migrations.",
+      "content": {
+        "concepts": [
+          { "term": "JWT access token", "definition": "Issued at login, kept in localStorage, sent by the client on API calls" },
+          { "term": "Generated client", "definition": "TypeScript SDK that openapi-ts builds from the backend's OpenAPI schema" },
+          { "term": "SQLModel", "definition": "One class serves as both the Pydantic schema and the database table" },
+          { "term": "Alembic migrations", "definition": "Database schema changes, kept in backend/app/alembic" }
+        ]
+      }
+    },
+    {
+      "id": "how-it-works",
+      "title": "How It Works",
+      "durationSeconds": 18,
+      "narration": "Here is a login. The form calls useAuth, which calls the generated LoginService. FastAPI's login router receives the request and authenticates the user with crud, verifying the password hash. Security signs a JWT access token, and the frontend stores it in localStorage for later requests.",
+      "content": {
+        "flow": "Logging in",
+        "steps": [
+          { "label": "Submit the login form", "detail": "loginMutation.mutate(data)", "path": "frontend/src/routes/login.tsx" },
+          { "label": "useAuth calls the client", "detail": "LoginService.loginAccessToken", "path": "frontend/src/hooks/useAuth.ts" },
+          { "label": "POST /login/access-token", "detail": "FastAPI login router", "path": "backend/app/api/routes/login.py" },
+          { "label": "Check the password", "detail": "crud.authenticate + verify_password", "path": "backend/app/crud.py" },
+          { "label": "Sign a JWT", "detail": "security.create_access_token", "path": "backend/app/core/security.py" },
+          { "label": "Store the token", "detail": "saved to localStorage", "path": "frontend/src/hooks/useAuth.ts" }
+        ]
+      }
+    },
+    {
+      "id": "structure",
+      "title": "Project Structure",
+      "durationSeconds": 9,
+      "narration": "Backend code is under backend, with endpoints in api/routes and settings in core. The React app is in frontend. compose.yml wires the services together.",
+      "content": {
+        "entries": [
+          { "path": "backend/", "description": "FastAPI service, tests and scripts" },
+          { "path": "backend/app/api/routes/", "description": "API endpoints by resource" },
+          { "path": "backend/app/core/", "description": "settings, database, security" },
+          { "path": "frontend/", "description": "React app built with Vite" },
+          { "path": "frontend/src/routes/", "description": "pages (TanStack Router)" },
+          { "path": "frontend/src/client/", "description": "generated API client" },
+          { "path": "frontend/tests/", "description": "Playwright end-to-end tests" },
+          { "path": "compose.yml", "description": "Docker services: proxy, db, adminer, backend" }
+        ]
+      }
+    },
+    {
+      "id": "highlights",
+      "title": "Highlights",
+      "durationSeconds": 9,
+      "narration": "Out of the box you get secure password hashing, JWT auth, email password recovery, automatic HTTPS through Traefik, and CI/CD on GitHub Actions.",
+      "content": {
+        "items": [
+          "Secure password hashing and JWT authentication by default",
+          "Email-based password recovery with React Email templates",
+          "Traefik reverse proxy with automatic HTTPS",
+          "CI and CD on GitHub Actions"
+        ]
+      }
+    },
+    {
+      "id": "get-started",
+      "title": "Get Started",
+      "durationSeconds": 9,
+      "narration": "Install with uv sync and bun install, start everything with docker compose watch, and run the tests with bun run test or scripts/test.sh. See CONTRIBUTING.md.",
+      "content": {
+        "install": ["uv sync", "bun install"],
+        "run": ["docker compose watch"],
+        "test": ["bun run test", "bash scripts/test.sh"],
+        "contribute": "See CONTRIBUTING.md"
+      }
+    }
+  ]
+}
