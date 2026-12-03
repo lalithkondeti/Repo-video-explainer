@@ -1,6 +1,8 @@
 ---
 name: repo-explainer-video
 description: Turns a codebase into a 60-90 second MP4 explainer video so new engineers can understand a repo in about a minute. It analyzes the repo's structure (languages, manifests, entry points, module dependency graph, folder tree, README, run/test commands), writes a schema-validated storyboard, and renders Overview, Tech Stack, an animated Architecture diagram, How It Works, Project Structure and Get Started sections with Remotion. Captions are on; voiceover is optional. Works on any language. Use when the user asks to "make a video explaining this repo", for a "repo walkthrough video", an "onboarding video for this codebase", a codebase overview or explainer video, or to explain a project's architecture as a video.
+license: MIT
+compatibility: Needs Python 3.8+ and Node.js 18+. The first render downloads Remotion and a headless Chrome (about 800 MB).
 ---
 
 # repo-explainer-video
@@ -54,12 +56,17 @@ If `stats.codeFiles` is 0, tell the user there is no code to explain and stop.
 
 The analysis is a map, not the full story. Before writing, open:
 
+- any architecture doc the team already wrote (a diagram or design section in the README
+  or under `docs/`). It gives you the story and the names the team uses; follow it and
+  check it against the code rather than inventing your own version,
 - the README (`readme.path`), if there is one,
 - the top 2–3 `entryPoints` and the main file of each module you plan to show (a library
   often has no entry points; start from the README's usage example or its public API instead),
 - the files along the one flow you will trace in How It Works.
 
-Confirm module roles and the call sequence from the code itself.
+Confirm module roles and the call sequence from the code itself. Use the names the team
+uses, and show only what runs for real: leave mocks, local-only services and dev
+scaffolding off the diagram.
 
 ## 4. Write `out/storyboard.json`
 
@@ -106,11 +113,16 @@ cached in `~/.cache/repo-explainer-video`; `--workdir DIR` moves the cache). Ren
 environment times out long commands. A `WARNING:` line about the voiceover means the
 video was rendered with captions only. Pass that on to the user.
 
+If the render fails with "Could not download Chrome Headless Shell", the network is
+blocking Remotion's browser download. Tell the user, and only if they agree, run again
+with `--browser-executable <path to an installed Chrome or Chromium>`.
+
 ## 7. Verify before you report
 
 - The `done:` line gives the measured MP4 duration. It should be within 10% of the
   target. (Narration can lengthen sections; the warnings say by how much.)
-- Look at every PNG in `out/frames/`. Each one is taken 90% of the way through its
+- Look at `out/frames/contact-sheet.png` (every section in one image), then open the
+  PNG of any section that looks off. Each still is taken 90% of the way through its
   section, after every item has appeared. Check that the sections are in order, all text
   is readable and nothing is clipped or overlapping, and the diagram shows every node and
   edge label. The validator can't check layout, so this is the only check for it.

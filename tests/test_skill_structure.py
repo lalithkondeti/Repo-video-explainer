@@ -29,7 +29,10 @@ def frontmatter():
 
 def test_frontmatter_name_and_description():
     fields, body = frontmatter()
-    assert set(fields) == {"name", "description"}
+    # Same rules as quick_validate.py in anthropics/skills (skill-creator).
+    assert {"name", "description"} <= set(fields)
+    assert set(fields) <= {"name", "description", "license", "allowed-tools", "metadata", "compatibility"}
+    assert len(fields.get("compatibility", "")) <= 500
     # Claude skill rules: lowercase letters, digits and hyphens, at most 64 characters.
     assert re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", fields["name"]) and len(fields["name"]) <= 64
     assert fields["name"] == "repo-explainer-video"
@@ -38,6 +41,14 @@ def test_frontmatter_name_and_description():
     assert "<" not in desc and ">" not in desc  # no XML-like tags
     assert "Use when" in desc  # says when Claude should pick the skill
     assert len(body.splitlines()) < 500  # keep SKILL.md short; details live in references/
+
+
+def test_frontmatter_is_valid_yaml():
+    yaml = pytest.importorskip("yaml")
+    text = read("SKILL.md")
+    data = yaml.safe_load(re.match(r"^---\n(.*?)\n---", text, re.S).group(1))
+    assert isinstance(data, dict) and isinstance(data["description"], str)
+    assert data == frontmatter()[0]
 
 
 @pytest.mark.parametrize("doc", ["SKILL.md", "README.md"])

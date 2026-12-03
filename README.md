@@ -19,7 +19,16 @@ has the same sections, each opened by a title card:
 The optional **Key Concepts** and **Highlights/Roadmap** sections can be added.
 Captions are on by default. A TTS voiceover is optional.
 
-See [`examples/`](examples/) for a sample storyboard and the video rendered from it.
+## Example
+
+![Every section of the example video, one still each](examples/full-stack-fastapi-template-contact-sheet.png)
+
+[`examples/full-stack-fastapi-template-explainer.mp4`](examples/full-stack-fastapi-template-explainer.mp4)
+is a 90-second, 1920x1080, captions-only video of
+[fastapi/full-stack-fastapi-template](https://github.com/fastapi/full-stack-fastapi-template)
+(commit `f8c6c14`), with all eight sections. It was rendered from
+[`examples/full-stack-fastapi-template-storyboard.json`](examples/full-stack-fastapi-template-storyboard.json).
+The picture above is the contact sheet `render.py --frames` writes for the visual check.
 
 ## Requirements
 
@@ -33,10 +42,16 @@ See [`examples/`](examples/) for a sample storyboard and the video rendered from
 Clone into your Claude skills folder:
 
 ```bash
-git clone <this-repo-url> ~/.claude/skills/repo-explainer-video
+git clone https://github.com/lalithkondeti/Repo-video-explainer.git ~/.claude/skills/repo-explainer-video
 ```
 
 For a single project, clone it into `<project>/.claude/skills/repo-explainer-video` instead.
+Or install it with the [`skills`](https://github.com/vercel-labs/skills) CLI, which finds
+the `SKILL.md` at the root of this repo:
+
+```bash
+npx skills add lalithkondeti/Repo-video-explainer
+```
 
 ## Use
 
@@ -62,12 +77,17 @@ python scripts/analyze_repo.py path/to/repo -o out/analysis.json
 # 3. Validate, including that every path shown exists in the repo
 python scripts/validate_storyboard.py out/storyboard.json --repo path/to/repo
 
-# 4. Render the MP4, plus one PNG per section for a visual check
+# 4. Render the MP4, plus one PNG per section and a contact sheet for a visual check
 python scripts/render.py out/storyboard.json --repo path/to/repo --frames
 ```
 
-`render.py` options: `-o` (output path), `--frames` (save stills to `out/frames/`) and
-`--workdir` (Remotion work directory, default `~/.cache/repo-explainer-video`).
+`render.py` options:
+
+- `-o`: output path (default `out/<name>-explainer.mp4`).
+- `--frames`: save one still per section and `contact-sheet.png` to `out/frames/`.
+- `--workdir`: Remotion work directory (default `~/.cache/repo-explainer-video`).
+- `--browser-executable`: use an installed Chrome or Chromium when your network blocks
+  Remotion's own browser download (also read from `REMOTION_BROWSER_EXECUTABLE`).
 
 ### Narration
 
@@ -110,6 +130,27 @@ repo ──analyze_repo.py──▶ analysis.json ──Claude──▶ storyboa
 - **`scripts/render.py`** copies the template into the work directory, installs npm
   dependencies once, optionally creates the voiceover, renders the MP4, and reports the
   measured duration.
+
+```
+SKILL.md                 instructions Claude follows
+scripts/                 analyze_repo.py, validate_storyboard.py, render.py
+references/              storyboard schema and section-by-section guide
+assets/remotion/         the Remotion video template
+examples/                a storyboard, the video rendered from it, and its contact sheet
+tests/                   pytest suite (run by CI with lint, type check and a real render)
+```
+
+## Development
+
+```bash
+python -m pytest                                        # 60+ tests, Python 3.8 to 3.13
+ruff check --select E,F,W,B --line-length 160 scripts tests
+cd assets/remotion && npm ci && npm run typecheck       # TypeScript
+```
+
+The tests run the whole render pipeline with a stand-in for the Remotion CLI, so they
+need ffmpeg but no browser. The GitHub Actions workflow also renders the example
+storyboard with real Remotion and keeps the MP4 and contact sheet as a build artifact.
 
 ## Limitations
 

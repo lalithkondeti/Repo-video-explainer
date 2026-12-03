@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  python:
+    name: Lint and test (Python ${{ matrix.python }})
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.8", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: pip install pytest jsonschema pyyaml ruff
+      - run: ruff check --select E,F,W,B --line-length 160 scripts tests
+      - run: python -m pytest -v
+
+  typecheck:
+    name: Type-check the Remotion template
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: assets/remotion
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+
+  render:
+    name: Render the example video
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Render
+        run: python scripts/render.py examples/full-stack-fastapi-template-storyboard.json -o out/example.mp4 --frames
+      - name: Check the video
+        run: |
+          duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 out/example.mp4)
+          size=$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 out/example.mp4)
+          echo "duration=${duration}s size=${size}"
+          test "$size" = "1920,1080"
+          python -c "import sys; d = float('$duration'); sys.exit(0 if abs(d - 90) < 1 else f'duration {d}s, expected 90s')"
+          test "$(ls out/frames/*.png | wc -l)" -eq 9
+      - uses: actions/upload-artifact@v4
+        with:
+          name: example-video
+          path: out/
