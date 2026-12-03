@@ -1,7 +1,15 @@
 {
   "version": 1,
   "repo": { "name": "Full Stack FastAPI Template", "tagline": "FastAPI backend, React frontend, PostgreSQL, Docker Compose" },
-  "settings": { "targetSeconds": 90, "captions": true, "narration": false },
+  "settings": {
+    "targetSeconds": 90, "captions": true, "narration": false,
+    "theme": {
+      "mode": "light", "background": ["#f2faf9", "#ffffff", "#fffaf2"], "glow": ["#0094851f", "#fe9a0019"],
+      "surface": "#f5f5f5", "text": "#0a0a0a", "muted": "#696969",
+      "accent": "#00756a", "onAccent": "#ffffff",
+      "palette": ["#00756a", "#985c00", "#cc3d00", "#104e64", "#dd000b", "#117f3a"]
+    }
+  },
   "sections": [
     {
       "id": "overview",
