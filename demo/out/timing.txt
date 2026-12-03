@@ -1,0 +1,4 @@
+render_seconds=126
+width=1920
+height=1080
+duration=90.000000
