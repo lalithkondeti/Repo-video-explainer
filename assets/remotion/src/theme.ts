@@ -1,4 +1,6 @@
+import React from "react";
 import { spring } from "remotion";
+import type { Theme } from "./types";
 
 export const FPS = 30;
 export const WIDTH = 1920;
@@ -7,27 +9,6 @@ export const HEIGHT = 1080;
 export const TITLE_FRAMES = 45;
 export const MARGIN_X = 110;
 export const CONTENT_TOP = 130;
-
-export const colors = {
-  bg: "#120f3a",
-  panel: "rgba(255, 255, 255, 0.08)",
-  panelSolid: "#231f5c",
-  border: "rgba(255, 255, 255, 0.18)",
-  text: "#ffffff",
-  muted: "#c9cdf5",
-  accent: "#ffc93c",
-  accent2: "#3ee0ff",
-};
-
-/** Bright accents, cycled so neighbouring cards, groups and nodes differ. */
-export const palette = ["#3ee0ff", "#b18cff", "#ff6fb1", "#4ef08a", "#ffc93c", "#ff9a52"];
-export const pick = (i: number) => palette[((i % palette.length) + palette.length) % palette.length];
-
-/** Deep indigo-to-blue gradient with two soft colour glows. */
-export const background =
-  "radial-gradient(1200px 700px at 12% 8%, rgba(177, 140, 255, 0.35), transparent 60%), " +
-  "radial-gradient(1100px 700px at 92% 95%, rgba(62, 224, 255, 0.28), transparent 60%), " +
-  "linear-gradient(135deg, #1d1654 0%, #16206a 50%, #0b3460 100%)";
 
 export const fonts = {
   sans: "Inter, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif",
@@ -47,17 +28,68 @@ export function stagger(i: number, n: number, frames: number, share = 0.55, maxS
   return 6 + i * Math.min(maxStep, (frames * share) / Math.max(1, n));
 }
 
-export const panel = {
-  background: colors.panel,
-  border: `2px solid ${colors.border}`,
-  borderRadius: 18,
-  boxShadow: "0 10px 30px rgba(5, 4, 30, 0.35)",
-} as const;
+/** The template's own bright theme, used when the repo has no UI colours of its own.
+ *  Keep in sync with DEFAULT in scripts/ui_theme.py (a test checks this). */
+export const DEFAULT_THEME: Theme = {
+  mode: "dark",
+  background: ["#1d1654", "#16206a", "#0b3460"],
+  glow: ["#b18cff59", "#3ee0ff47"],
+  surface: "#231f5c",
+  text: "#ffffff",
+  muted: "#c9cdf5",
+  accent: "#ffc93c",
+  onAccent: "#14104a",
+  palette: ["#3ee0ff", "#b18cff", "#ff6fb1", "#4ef08a", "#ffc93c", "#ff9a52"],
+};
 
-/** A panel with a coloured top edge and a faint tint of the same colour. */
-export const tinted = (color: string) => ({
-  ...panel,
-  background: `linear-gradient(180deg, ${color}26, ${color}0d)`,
-  border: `2px solid ${color}66`,
-  borderTop: `5px solid ${color}`,
-});
+/** `hex` (#rrggbb) with an alpha of `a` (0-1). */
+export const alpha = (hex: string, a: number) => hex.slice(0, 7) + Math.round(a * 255).toString(16).padStart(2, "0");
+
+/** `hex` moved `t` of the way to black. */
+const darken = (hex: string, t: number) =>
+  "#" + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - t)).toString(16).padStart(2, "0")).join("");
+
+/** Everything the templates draw with, derived from a theme (scripts/ui_theme.py checks its contrast). */
+export function makeLook(t: Theme) {
+  const dark = t.mode === "dark";
+  const [b0, b1, b2] = t.background;
+  const deep = darken(b1, 0.45);
+  const colors = {
+    text: t.text,
+    muted: t.muted,
+    accent: t.accent,
+    onAccent: t.onAccent,
+    surface: t.surface,
+    border: alpha(t.text, dark ? 0.18 : 0.14),
+    panel: dark ? alpha(t.text, 0.08) : alpha(t.surface, 0.9),
+    pillDone: alpha(t.text, dark ? 0.12 : 0.1),
+    pillNext: alpha(t.text, 0.04),
+    /** Behind captions and diagram labels, which sit on top of other drawing. */
+    overlay: dark ? alpha(deep, 0.86) : alpha(t.surface, 0.95),
+    terminal: dark ? alpha(darken(b1, 0.55), 0.8) : alpha(t.surface, 0.95),
+    shadow: dark ? "0 10px 30px rgba(5, 4, 30, 0.35)" : "0 8px 24px rgba(40, 32, 12, 0.10)",
+  };
+  const pick = (i: number) => t.palette[((i % t.palette.length) + t.palette.length) % t.palette.length];
+  const [g0, g1] = t.glow ?? [];
+  const background = [
+    g0 ? `radial-gradient(1200px 700px at 12% 8%, ${g0}, transparent 60%)` : "",
+    g1 ? `radial-gradient(1100px 700px at 92% 95%, ${g1}, transparent 60%)` : "",
+    `linear-gradient(135deg, ${b0} 0%, ${b1} 50%, ${b2} 100%)`,
+  ].filter(Boolean).join(", ");
+  const panel = { background: colors.panel, border: `2px solid ${colors.border}`, borderRadius: 18, boxShadow: colors.shadow } as const;
+  /** A panel with a coloured top edge and a faint tint of the same colour. */
+  const tinted = (color: string) => ({
+    ...panel,
+    background: dark
+      ? `linear-gradient(180deg, ${color}26, ${color}0d)`
+      : `linear-gradient(180deg, ${color}1f, ${color}08), ${colors.panel}`,
+    border: `2px solid ${color}66`,
+    borderTop: `5px solid ${color}`,
+  });
+  return { mode: t.mode, colors, pick, background, panel, tinted };
+}
+
+export type Look = ReturnType<typeof makeLook>;
+export const LookContext = React.createContext<Look>(makeLook(DEFAULT_THEME));
+/** The current video's colours: `const { colors, pick, panel, tinted } = useLook();` */
+export const useLook = () => React.useContext(LookContext);

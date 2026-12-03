@@ -1,11 +1,12 @@
 import React from "react";
 import { useCurrentFrame } from "remotion";
-import { appear, colors, fonts, pick, stagger } from "../theme";
+import { appear, fonts, stagger, useLook } from "../theme";
 import type { Box, Section } from "../types";
 
 type Content = Extract<Section, { id: "structure" }>["content"];
 
 export const Structure: React.FC<{ content: Content; box: Box; frames: number }> = ({ content, box, frames }) => {
+  const { colors, pick } = useLook();
   const frame = useCurrentFrame();
   const n = content.entries.length;
   const rowH = Math.min(84, box.height / n);

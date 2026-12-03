@@ -26,10 +26,26 @@ export type Section =
   | SectionOf<"highlights", { items: string[] }>
   | SectionOf<"get-started", { install?: string[]; run?: string[]; test?: string[]; contribute?: string }>;
 
+/** Video colours, usually taken from the repo's own UI by scripts/ui_theme.py. */
+export type Theme = {
+  mode: "dark" | "light";
+  /** Three gradient stops, top left to bottom right. */
+  background: string[];
+  /** Up to two soft colour glows (#rrggbbaa) in opposite corners. */
+  glow?: string[];
+  surface: string;
+  text: string;
+  muted: string;
+  accent: string;
+  /** Text drawn on the accent and palette colours. */
+  onAccent: string;
+  palette: string[];
+};
+
 export type Storyboard = {
   version: 1;
   repo: { name: string; tagline: string };
-  settings: { targetSeconds: number; captions?: boolean; narration?: boolean };
+  settings: { targetSeconds: number; captions?: boolean; narration?: boolean; theme?: Theme };
   sections: Section[];
 };
 

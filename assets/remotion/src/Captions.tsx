@@ -1,5 +1,6 @@
 import React from "react";
 import { useCurrentFrame, useVideoConfig } from "remotion";
+import { useLook } from "./theme";
 
 /** Split a sentence into caption lines of at most 11 words. */
 function lines(sentence: string): string[] {
@@ -20,6 +21,7 @@ const wordCount = (s: string) => s.split(/\s+/).filter(Boolean).length;
 export const Captions: React.FC<{ text: string; frames: number; times?: number[][] }> = ({ text, frames, times }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
+  const { colors } = useLook();
   const sentences = text.trim().split(/(?<=[.!?;:])\s+/); // keep in sync with scripts/voiceover.py
   const timed = times && times.length === sentences.length ? times : null;
   const total = sentences.reduce((n, s) => n + wordCount(s), 0) || 1;
@@ -52,9 +54,9 @@ export const Captions: React.FC<{ text: string; frames: number; times?: number[]
           lineHeight: 1.35,
           fontWeight: 600,
           textAlign: "center",
-          color: "#ffffff",
-          background: "rgba(10, 8, 40, 0.82)",
-          border: "2px solid rgba(255, 255, 255, 0.14)",
+          color: colors.text,
+          background: colors.overlay,
+          border: `2px solid ${colors.border}`,
           padding: "14px 30px",
           borderRadius: 14,
         }}

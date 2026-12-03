@@ -1,11 +1,12 @@
 import React from "react";
 import { useCurrentFrame } from "remotion";
-import { appear, colors, pick, stagger, tinted } from "../theme";
+import { appear, stagger, useLook } from "../theme";
 import type { Section, Storyboard } from "../types";
 
 type Content = Extract<Section, { id: "overview" }>["content"];
 
 export const Overview: React.FC<{ content: Content; repo: Storyboard["repo"]; frames: number }> = ({ content, repo, frames }) => {
+  const { colors, pick, tinted } = useLook();
   const frame = useCurrentFrame();
   const at = (i: number) => appear(frame, stagger(i, 5, frames, 0.5));
   const card = (label: string, text: string, i: number) => (

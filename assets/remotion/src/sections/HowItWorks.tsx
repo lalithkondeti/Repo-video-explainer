@@ -1,11 +1,12 @@
 import React from "react";
 import { interpolate, useCurrentFrame } from "remotion";
-import { appear, colors, fonts, panel, pick } from "../theme";
+import { appear, fonts, useLook } from "../theme";
 import type { Box, Section } from "../types";
 
 type Content = Extract<Section, { id: "how-it-works" }>["content"];
 
 export const HowItWorks: React.FC<{ content: Content; box: Box; frames: number }> = ({ content, box, frames }) => {
+  const { colors, panel, pick } = useLook();
   const frame = useCurrentFrame();
   const n = content.steps.length;
   const step = (frames * 0.8) / n; // steps are traced at the pace of the narration
@@ -39,8 +40,8 @@ export const HowItWorks: React.FC<{ content: Content; box: Box; frames: number }
                   justifyContent: "center",
                   fontSize: circle * 0.45,
                   fontWeight: 800,
-                  color: active ? "#14104a" : colors.text,
-                  background: active ? pick(i) : colors.panelSolid,
+                  color: active ? colors.onAccent : colors.text,
+                  background: active ? pick(i) : colors.surface,
                   border: `3px solid ${pick(i)}`,
                   boxShadow: active ? `0 0 28px ${pick(i)}` : "none",
                 }}

@@ -1,11 +1,12 @@
 import React from "react";
 import { useCurrentFrame } from "remotion";
-import { appear, panel, pick, stagger } from "../theme";
+import { appear, stagger, useLook } from "../theme";
 import type { Section } from "../types";
 
 type Content = Extract<Section, { id: "tech-stack" }>["content"];
 
 export const TechStack: React.FC<{ content: Content; frames: number }> = ({ content, frames }) => {
+  const { panel, pick } = useLook();
   const frame = useCurrentFrame();
   const count = content.groups.reduce((n, g) => n + g.items.length + 1, 0);
   let k = 0;

@@ -1,11 +1,12 @@
 import React from "react";
 import { useCurrentFrame } from "remotion";
-import { appear, pick, stagger, tinted } from "../theme";
+import { appear, stagger, useLook } from "../theme";
 import type { Section } from "../types";
 
 type Content = Extract<Section, { id: "key-concepts" }>["content"];
 
 export const KeyConcepts: React.FC<{ content: Content; frames: number }> = ({ content, frames }) => {
+  const { pick, tinted } = useLook();
   const frame = useCurrentFrame();
   const n = content.concepts.length;
   return (

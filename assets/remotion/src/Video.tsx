@@ -1,17 +1,22 @@
 import React from "react";
 import { AbsoluteFill, Series } from "remotion";
 import { SectionFrame } from "./SectionFrame";
-import { background, colors, fonts, toFrames } from "./theme";
+import { DEFAULT_THEME, LookContext, fonts, makeLook, toFrames } from "./theme";
 import type { Storyboard } from "./types";
 
-export const Video: React.FC<Storyboard> = ({ repo, settings, sections }) => (
-  <AbsoluteFill style={{ background, color: colors.text, fontFamily: fonts.sans }}>
-    <Series>
-      {sections.map((section, i) => (
-        <Series.Sequence key={section.id} name={section.title} durationInFrames={toFrames(section.durationSeconds)}>
-          <SectionFrame section={section} index={i} sections={sections} repo={repo} captions={settings.captions !== false} />
-        </Series.Sequence>
-      ))}
-    </Series>
-  </AbsoluteFill>
-);
+export const Video: React.FC<Storyboard> = ({ repo, settings, sections }) => {
+  const look = React.useMemo(() => makeLook(settings.theme ?? DEFAULT_THEME), [settings.theme]);
+  return (
+    <LookContext.Provider value={look}>
+      <AbsoluteFill style={{ background: look.background, color: look.colors.text, fontFamily: fonts.sans }}>
+        <Series>
+          {sections.map((section, i) => (
+            <Series.Sequence key={section.id} name={section.title} durationInFrames={toFrames(section.durationSeconds)}>
+              <SectionFrame section={section} index={i} sections={sections} repo={repo} captions={settings.captions !== false} />
+            </Series.Sequence>
+          ))}
+        </Series>
+      </AbsoluteFill>
+    </LookContext.Provider>
+  );
+};

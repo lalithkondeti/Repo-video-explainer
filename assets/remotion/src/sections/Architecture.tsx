@@ -1,6 +1,6 @@
 import React from "react";
 import { interpolate, useCurrentFrame } from "remotion";
-import { appear, colors, fonts, pick, tinted } from "../theme";
+import { appear, fonts, useLook } from "../theme";
 import type { ArchEdge, ArchNode, Box, Section } from "../types";
 
 type Content = Extract<Section, { id: "architecture" }>["content"];
@@ -126,6 +126,7 @@ function shortPath(path: string, maxChars: number) {
 }
 
 export const Architecture: React.FC<{ content: Content; box: Box; frames: number }> = ({ content, box, frames }) => {
+  const { colors, pick, tinted } = useLook();
   const frame = useCurrentFrame();
   const { nodes, edges } = content;
   const rects = layout(nodes, edges, box);
@@ -168,7 +169,7 @@ export const Architecture: React.FC<{ content: Content; box: Box; frames: number
               {e.label ? (
                 <foreignObject x={lx - 150} y={ly - 20} width={300} height={40} opacity={p}>
                   <div style={{ display: "flex", justifyContent: "center" }}>
-                    <span style={{ fontSize: 22, lineHeight: "30px", color: colors.text, fontWeight: 600, background: "rgba(10, 8, 40, 0.88)", border: `2px solid ${pick(a)}`, padding: "0 12px", borderRadius: 8 }}>{e.label}</span>
+                    <span style={{ fontSize: 22, lineHeight: "30px", color: colors.text, fontWeight: 600, background: colors.overlay, border: `2px solid ${pick(a)}`, padding: "0 12px", borderRadius: 8 }}>{e.label}</span>
                   </div>
                 </foreignObject>
               ) : null}
