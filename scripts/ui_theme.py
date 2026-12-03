@@ -400,8 +400,9 @@ def scan(root, files):
         elif THEME_FILE.match(name):
             read_theme_file(text, rel, finds)
         elif ext == ".svg":
-            logo = {parse_color(v) for v in re.findall(r"""(?:fill|stroke|stop-color)\s*[=:]\s*["']?([^"';>\s]+)""", text)}
-            for color in logo - {None}:
+            # each colour once, in the file's own order, so the result never depends on hashing
+            logo = dict.fromkeys(parse_color(v) for v in re.findall(r"""(?:fill|stroke|stop-color)\s*[=:]\s*["']?([^"';>\s]+)""", text))
+            for color in [c for c in logo if c]:
                 finds.add(color, "accent", 1.5, "default", rel)
         elif ext in STYLE_EXTS:
             read_css(text, rel, finds)
