@@ -103,7 +103,10 @@ def test_full_run_with_frames(tmp_path, env):
     assert out.exists() and abs(probe_seconds(out) - 30) < 0.2
     assert "done:" in r.stdout and "target 30s" in r.stdout
     frames = sorted(os.listdir(out.parent / "frames"))
-    assert frames == ["01-overview.png", "02-architecture.png", "03-get-started.png"]
+    assert frames == ["01-overview.png", "02-architecture.png", "03-get-started.png", "contact-sheet.png"]
+    sheet = subprocess.run([FFPROBE, "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0",
+                            str(out.parent / "frames" / "contact-sheet.png")], capture_output=True, text=True)
+    assert sheet.stdout.strip() == "1920,360"  # three 640x360 tiles in one row
 
     _, log, work = env
     props = json.loads((work / "props.json").read_text())

@@ -43,8 +43,8 @@ def test_frontmatter_name_and_description():
 @pytest.mark.parametrize("doc", ["SKILL.md", "README.md"])
 def test_paths_mentioned_in_docs_exist(doc):
     text = read(doc)
-    paths = set(re.findall(r"`((?:scripts|references|templates|examples)/[\w./-]+)`", text))
-    paths |= set(re.findall(r"\]\(((?:scripts|references|templates|examples)/[\w./-]*)\)", text))
+    paths = set(re.findall(r"`((?:scripts|references|assets|examples)/[\w./-]+)`", text))
+    paths |= set(re.findall(r"\]\(((?:scripts|references|assets|examples)/[\w./-]*)\)", text))
     assert paths, "expected the doc to point at skill files"
     for p in paths:
         assert os.path.exists(os.path.join(ROOT, p)), f"{doc} mentions {p}, which does not exist"
@@ -59,24 +59,24 @@ def test_scripts_are_executable_python():
 
 
 def test_title_card_length_matches_template():
-    theme = read("templates/remotion/src/theme.ts")
+    theme = read("assets/remotion/src/theme.ts")
     fps = int(re.search(r"export const FPS = (\d+);", theme).group(1))
     title_frames = int(re.search(r"export const TITLE_FRAMES = (\d+);", theme).group(1))
     assert render.TITLE_SECONDS * fps == title_frames
 
 
 def test_typescript_section_ids_match_schema():
-    types = read("templates/remotion/src/types.ts")
+    types = read("assets/remotion/src/types.ts")
     ts_ids = re.findall(r'SectionOf<"([a-z-]+)"', types)
     assert sorted(ts_ids) == sorted(vs.SECTION_ORDER)
-    frame = read("templates/remotion/src/SectionFrame.tsx")
+    frame = read("assets/remotion/src/SectionFrame.tsx")
     for section_id in vs.SECTION_ORDER:
         assert f'"{section_id}"' in frame, f"SectionFrame.tsx does not render {section_id}"
 
 
 def test_template_dependencies_are_pinned_and_locked():
-    pkg = json.loads(read("templates/remotion/package.json"))
-    lock = json.loads(read("templates/remotion/package-lock.json"))
+    pkg = json.loads(read("assets/remotion/package.json"))
+    lock = json.loads(read("assets/remotion/package-lock.json"))
     for group in ("dependencies", "devDependencies"):
         for name, version in pkg.get(group, {}).items():
             assert re.fullmatch(r"\d+\.\d+\.\d+", version), f"{name} should be pinned, not {version}"

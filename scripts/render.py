@@ -5,7 +5,7 @@ Usage:
     python render.py out/storyboard.json [-o out/NAME-explainer.mp4] [--repo PATH] [--frames]
                      [--browser-executable PATH]
 
-Steps: validate the storyboard, copy templates/remotion into a cached work
+Steps: validate the storyboard, copy assets/remotion into a cached work
 directory (npm dependencies are installed once), optionally synthesise a
 voiceover, render, then report the real duration of the MP4.
 Needs Python 3.8+ and Node.js 18+. The first render downloads a headless
@@ -25,17 +25,19 @@ import math
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import urllib.request
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from validate_storyboard import validate  # noqa: E402
 
-TEMPLATE = os.path.join(HERE, "..", "templates", "remotion")
+TEMPLATE = os.path.join(HERE, "..", "assets", "remotion")
 DEFAULT_WORKDIR = os.path.join(os.path.expanduser("~"), ".cache", "repo-explainer-video")
-TITLE_SECONDS = 1.5  # keep in sync with TITLE_FRAMES in templates/remotion/src/theme.ts
+TITLE_SECONDS = 1.5  # keep in sync with TITLE_FRAMES in assets/remotion/src/theme.ts
 TTS_MODEL = "gpt-4o-mini-tts"
 TTS_VOICE = "alloy"
 
@@ -167,7 +169,42 @@ def extract_frames(video, sb, frames_dir, workdir):
              "-frames:v", "1", path], workdir, capture=True)
         paths.append(path)
         t += d
+    if len(paths) > 1:
+        paths.append(contact_sheet(paths, os.path.join(frames_dir, "contact-sheet.png"), workdir))
     return paths
+
+
+def contact_sheet(frames, path, workdir, cols=3, w=640, h=360):
+    """Tile the section stills into one PNG, so a single look shows the whole video.
+
+    Remotion's bundled ffmpeg has no tiling filters, so ffmpeg only scales each still
+    to raw RGB and the grid is assembled and written as a PNG here (standard library)."""
+    rows = -(-len(frames) // cols)
+    canvas = bytearray(cols * w * rows * h * 3)  # black background
+    for i, frame in enumerate(frames):
+        result = subprocess.run([npx(), "remotion", "ffmpeg", "-v", "error", "-i", frame, "-vf", f"scale={w}:{h}",
+                                 "-f", "image2pipe", "-c:v", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], cwd=workdir, capture_output=True)
+        if result.returncode != 0 or len(result.stdout) != w * h * 3:
+            sys.exit(f"error: could not read {frame} for the contact sheet")
+        x0, y0 = (i % cols) * w, (i // cols) * h
+        for y in range(h):
+            start = ((y0 + y) * cols * w + x0) * 3
+            canvas[start:start + w * 3] = result.stdout[y * w * 3:(y + 1) * w * 3]
+    write_png(path, cols * w, rows * h, canvas)
+    return path
+
+
+def write_png(path, width, height, rgb):
+    """Write 8-bit RGB pixels as a PNG file."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    stride = width * 3
+    raw = b"".join(b"\0" + bytes(rgb[y * stride:(y + 1) * stride]) for y in range(height))
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n")
+        f.write(chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)))
+        f.write(chunk(b"IDAT", zlib.compress(raw, 6)))
+        f.write(chunk(b"IEND", b""))
 
 
 def main():

@@ -104,7 +104,7 @@ repo ──analyze_repo.py──▶ analysis.json ──Claude──▶ storyboa
 - **`scripts/validate_storyboard.py`** checks the schema, section order, diagram edges,
   total length (within 10% of the target), narration pace, and with `--repo`, that every
   path in the video exists.
-- **`templates/remotion/`** is the Remotion project: one React component per section in
+- **`assets/remotion/`** is the Remotion project: one React component per section in
   `src/sections/`, plus the title cards, progress bar and captions. The architecture
   diagram lays modules out by dependency depth and adds them one at a time.
 - **`scripts/render.py`** copies the template into the work directory, installs npm
