@@ -149,6 +149,79 @@ def test_no_ui_means_no_theme(make_repo):
     assert a["theme"] is None
 
 
+def test_sass_variables_maps_and_shades(make_repo):
+    """Bootstrap-style Sass: $variables, a $theme-colors map, darken() shades and a dark theme file."""
+    scss = """
+$purple: #6f42c1;
+$primary: $purple !default;
+$body-bg: #fdfcff;
+$body-color: #22202b;
+$card-bg: #ffffff;
+$link-hover: darken($primary, 15%);
+$theme-colors: ("primary": $primary, "success": #198754, "danger": #dc3545);
+body { background: $body-bg; color: $body-color; }
+"""
+    dark = "$body-bg: #0d0b14;\n$primary: #b69cf0;\n"
+    theme, found = theme_of(make_repo, {"client/styles/_variables.scss": scss, "client/styles/themes/dark.scss": dark})
+    assert found["sources"] == ["client/styles/_variables.scss", "client/styles/themes/dark.scss"]
+    assert theme["mode"] == "light"  # the dark theme file is the variant, not the default
+    assert theme["background"][1] == "#fdfcff" and theme["surface"] == "#ffffff"
+    assert theme["text"] == "#22202b"
+    assert theme["accent"] == "#6f42c1"  # $primary, through $purple; the darken() shade is not counted
+    assert {hue(c) // 10 for c in theme["palette"]} >= {hue("#198754") // 10, hue("#dc3545") // 10}
+    assert_readable(theme)
+
+
+def test_less_variables(make_repo):
+    less = "@brand-primary: #e91e63;\n@body-bg: #121212;\n@text-color: #eeeeee;\n" \
+           "@media (min-width: 600px) { .x { color: @brand-primary; } }\n@import url(http://example.com/a.css);\n"
+    theme, _ = theme_of(make_repo, {"src/theme.less": less})
+    assert theme["mode"] == "dark" and theme["background"][1] == "#121212"
+    assert abs(hue(theme["accent"]) - hue("#e91e63")) < 3  # lightened a little to read on #121212
+    assert_readable(theme)
+
+
+def test_tokens_split_across_files_and_mixins(make_repo):
+    """Mastodon-style: a palette in one file, roles in light/dark files as alternative @mixin themes,
+    an email stylesheet, and a white manifest theme_color."""
+    palette = "@mixin palette {\n --color-white: #fff;\n --color-grey-900: #21212c;\n --color-grey-100: #eeedf3;\n" \
+              " --color-indigo-200: #d1c7ff;\n --color-indigo-600: #5638cc;\n --color-indigo-900: #15151e;\n" \
+              " --color-cyan-300: #6fd8f5;\n --color-cyan-900: #0b3a46;\n --color-red-200: #ffc9c9;\n}\n"
+    dark = "@mixin base-indigo {\n --base-color-bg: var(--color-indigo-900);\n --base-color-fg: var(--color-grey-100);\n" \
+           " --base-color-bg-accent: var(--color-indigo-200);\n --base-color-fg-on-accent: var(--base-color-bg);\n}\n" \
+           "@mixin base-cyan {\n --base-color-bg: var(--color-cyan-900);\n --base-color-bg-accent: var(--color-cyan-300);\n}\n" \
+           "@mixin tokens {\n --color-bg-primary: var(--base-color-bg);\n --color-text-primary: var(--base-color-fg);\n" \
+           " --color-bg-error: var(--color-red-200);\n}\n"
+    light = "@mixin base-indigo {\n --base-color-bg: var(--color-white);\n --base-color-fg: var(--color-grey-900);\n" \
+            " --base-color-bg-accent: var(--color-indigo-600);\n}\n"
+    files = {"styles/tokens/theme/_palette.scss": palette, "styles/tokens/theme/_dark.scss": dark,
+             "styles/tokens/theme/_light.scss": light, "styles/entrypoints/mailer.scss": "body { background: #f3f2f5; }",
+             "public/manifest.json": '{"theme_color": "#ffffff"}'}
+    theme, found = theme_of(make_repo, files)
+    assert "styles/entrypoints/mailer.scss" not in found["sources"]
+    assert theme["mode"] == "dark"  # the variant the UI defines more fully
+    assert theme["background"][1] == "#15151e"  # the first mixin (indigo), not the last (cyan)
+    assert ui_theme.contrast(theme["text"], "#eeedf3") < 1.2  # the UI's text, lifted a little over the glow
+    assert theme["accent"] == "#d1c7ff"
+    assert_readable(theme)
+
+
+def test_browser_bar_colours(make_repo):
+    """theme-color meta tags are browser chrome: a dark-mode grey doesn't become the brand colour."""
+    html = '<meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">' \
+           '<meta name="theme-color" content="#2f2f2f" media="(prefers-color-scheme: dark)">'
+    css = ":root { --background: #ffffff; --foreground: #030a14; } .dark { --primary: #2b7fff; }"
+    theme, _ = theme_of(make_repo, {"src/app/layout.tsx": html, "src/app/global.css": css})
+    assert abs(hue(theme["accent"]) - hue("#2b7fff")) < 3
+
+
+def test_file_context():
+    assert ui_theme.file_context("app/styles/mastodon-light/variables.scss") == "light"
+    assert ui_theme.file_context("src/themes/dark.css") == "dark"
+    assert ui_theme.file_context("src/styles/highlight.css") == "default"
+    assert ui_theme.file_context("src/darken.scss") == "default"
+
+
 def test_logo_svg_alone_is_enough(make_repo):
     svg = '<svg viewBox="0 0 10 10"><rect fill="#6c47ff"/><path stroke="#ffb800"/></svg>'
     theme, found = theme_of(make_repo, {"assets/logo.svg": svg, "cmd/main.go": "package main\n"})
@@ -188,6 +261,9 @@ def test_alert_colours_do_not_lead(make_repo):
     ("--primary-foreground", None), ("--primaryTxtColor", None), ("--txtPrimaryColor", "text"),
     ("--color-brand-500", "accent"), ("--destructive", "status"), ("--ring", None), ("--border", None),
     ("--interactive", "accent"), ("--tooltipSurfaceColor", None), ("--chart-1", "any"),
+    ("--base-color-fg-accent", "accent"), ("--base-color-bg-accent", "accent"), ("--base-color-fg-on-accent", None),
+    ("--base-color-fg", "text"), ("--base-color-bg", "bg"), ("$body-bg", "bg"), ("@text-color", "text"),
+    ("--color-bg-error", "status"), ("--text-danger", "status"), ("--bg-success-soft", "status"),
 ])
 def test_roles(name, role):
     assert ui_theme.role_of(name)[0] == role

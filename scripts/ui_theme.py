@@ -4,7 +4,7 @@
     python ui_theme.py path/to/repo          # print the theme (or null) as JSON
 
 Sources, strongest first: CSS custom properties (including Tailwind v4 @theme, shadcn
-HSL triplets and oklch()), theme and token files (tailwind.config, MUI, Chakra, JSON
+HSL triplets and oklch()) and Sass/Less variables, theme and token files (tailwind.config, MUI, Chakra, JSON
 design tokens), web manifests and <meta name="theme-color">, SVG logos, Tailwind
 palette classes, and hex colours repeated across styles and components. Names decide
 roles: background, surface, text, muted, and accents (primary, brand, accent, ...).
@@ -48,6 +48,8 @@ STOCK = re.compile(r"(?i)(^|/)(next|vercel|vite|react|svelte|nuxt|astro|file|glo
                    r"deno|electron|tauri|angular)\.svg$|(^|/)(bootstrap|bulma|foundation|normalize|reset|"
                    r"sanitize|prism|highlight|github-markdown|font-?awesome|animate|swagger-ui)[\w.-]*\.(s?css|less)$"
                    r"|\.min\.(css|js)$")
+# Email templates style mail, not the app.
+EMAIL = re.compile(r"(?i)(^|/|[_.-])(e?mails?|mailers?|newsletters?)([/_.-])")
 # Demo, test and fixture UIs are not the project's own look (docs sites are: they carry the brand).
 NOT_PRODUCT = {"test", "tests", "__tests__", "spec", "specs", "testing", "e2e", "examples", "example", "_examples",
                "samples", "sample", "fixtures", "__fixtures__", "benchmarks", "storybook-static", "coverage"}
@@ -57,7 +59,12 @@ MAX_BYTES = 200_000
 HEX = re.compile(r"#([0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b")
 FUNC = re.compile(r"\b(rgba?|hsla?|oklch)\(\s*([^()]*)\)", re.I)
 TRIPLET = re.compile(r"^\s*(-?[\d.]+)(?:deg)?\s+([\d.]+)%\s+([\d.]+)%\s*(?:/\s*[\d.]+%?\s*)?$")
-VAR = re.compile(r"var\(\s*(--[\w-]+)")
+# a reference to another variable: var(--x), Sass $x or Less @x
+REF = re.compile(r"var\(\s*(--[\w-]+)[^()]*\)|(?<![\w-])([$@][\w-]+)")
+VARIABLE = re.compile(r"^(--|[$@])[\w-]+$")
+# Sass/Less colour functions: the result is a shade of another colour, not a colour of its own
+SHADE_FN = re.compile(r"(?i)(?<![\w-])(color-mix|darken|lighten|saturate|desaturate|adjust-hue|adjust-color|scale-color|"
+                      r"change-color|shade|tint|fade|fadein|fadeout|spin|mix|transparentize|opacify|color\.\w+)\(")
 DARK_SELECTOR = re.compile(r"(?i)(\.dark\b|dark-+mode|theme-+dark|dark-+theme|\[data-(?:theme|mode|color-scheme|bs-theme)=['\"]?dark"
                            r"|prefers-color-scheme:\s*dark|:root\.dark|\bdark\]|\.dark-theme)")
 LIGHT_SELECTOR = re.compile(r"(?i)(\.light\b|light-+mode|theme-+light|light-+theme|\[data-(?:theme|mode|color-scheme|bs-theme)=['\"]?light"
@@ -205,18 +212,27 @@ MAIN_SHADE = re.compile(r"(^|-)(default|main|base|value|500|600)$")
 
 def kebab(name):
     """"--primaryTxtColor", "colors.brand.500" -> "primary-txt", "brand-500"."""
-    n = re.sub(r"([a-z0-9])([A-Z])", r"\1-\2", name.lstrip("-$"))
+    n = re.sub(r"([a-z0-9])([A-Z])", r"\1-\2", name.lstrip("-$@"))
     n = re.sub(r"[^a-z0-9]+", "-", n.lower()).strip("-")
     n = re.sub(r"^(colou?rs?|palette|theme|tw|clr|c)-", "", n)
     return re.sub(r"-colou?rs?$", "", n)
 
 
 def role_of(name):
-    """(role, weight) for a colour named `name`; role is bg, surface, text, muted, accent, status, any or None."""
+    """(role, weight) for a colour named `name`; role is bg, surface, text, muted, accent, status, any or None.
+    (Browser-bar colours from manifests and <meta name="theme-color"> get the role "chrome".)"""
     n = kebab(name)
     if IGNORE.search(n):
         return None, 0
     shade = 1.0 if MAIN_SHADE.search(n) else 0.35 if re.search(r"(^|-)(\d{2,3}|light|lighter|dark|darker)$", n) else 1.0
+    text = TEXTISH.search(n) or BGISH.search(n)
+    after = n[text.end() - 1:] if text else ""
+    if text and words(r"on").search(after):
+        return None, 0  # "fg-on-accent": drawn on another colour
+    if text and STATUS.search(n):
+        return "status", 0.5  # "bg-error", "text-danger": an alert's colours, not the page's
+    if text and words(r"accent|brand|highlight").search(after):
+        return "accent", 2.0  # "fg-accent", "bg-accent": the accent itself ("bg-primary" is a background level)
     text = TEXTISH.search(n)
     if text:
         before = n[:text.start()]
@@ -246,6 +262,21 @@ class Finds:
     def __init__(self):
         self.items = []  # (hex, role, weight, context, source)
         self.mode_hint = None
+        self.css_vars = {}  # (context, name) -> value, page-wide variables from every stylesheet
+        self.pending = []  # stylesheet colour declarations, resolved once every file is read
+
+    def resolve_css(self):
+        """Turn the stylesheet declarations into finds. Variables resolve within their own file
+        first, then across the project (a palette in one file, its roles mapped in another)."""
+        for ctx, name, value, scope, fixed, source, local in self.pending:
+            if SHADE_FN.search(value):
+                continue
+            value = resolve(value, ctx, local, self.css_vars)
+            if SHADE_FN.search(value):
+                continue
+            role, weight = (fixed, 1.0) if fixed else role_of(name)
+            self.add(parse_color(value, bare_triplet=not fixed), role, weight * scope, ctx, source)
+        self.pending = []
 
     def add(self, color, role, weight, context, source):
         if color and role and weight > 0:
@@ -270,7 +301,7 @@ def css_declarations(text):
         if m.group() == "{":
             stack.append(chunk)
         else:
-            if ":" in chunk and not chunk.startswith("@"):
+            if ":" in chunk and (not chunk.startswith("@") or re.match(r"@[\w-]+\s*:", chunk)):  # Less @x: ...
                 prop, value = chunk.split(":", 1)
                 yield tuple(stack), prop.strip(), value.strip()
             if m.group() == "}" and stack:
@@ -282,30 +313,58 @@ def css_declarations(text):
 PAGE_SELECTOR = re.compile(r"^(:root|html|body|:host|\*)(\.[\w-]+|\[[^\]]*\]|:[\w-]+(\([^)]*\))?)*$")
 
 
+def file_context(source):
+    """A stylesheet under a dark or light folder or file name (themes/dark.scss) speaks for that mode."""
+    for mode in ("dark", "light"):
+        if re.search(r"(?i)(^|[/_.-])" + mode + r"([/_.-]|$)", source):
+            return mode
+    return "default"
+
+
+def resolve(value, ctx, *tables):
+    """Replace var(--x), $x and @x with page-wide values (a few levels deep), from the first
+    table that has them: the same context first, then the default one."""
+    for _ in range(8):
+        m = REF.search(value)
+        if not m:
+            break
+        name = m.group(1) or m.group(2)
+        found = next((t[key] for key in ((ctx, name), ("default", name)) for t in tables if key in t), "")
+        value = value[:m.start()] + found + value[m.end():]
+    return value
+
+
 def read_css(text, source, finds):
-    page_vars, decls = {}, []  # (context, name) -> value set page-wide; every declaration in order
+    page_vars, decls = {}, []  # (context, name) -> value set page-wide; every colour declaration in order
+    in_file = file_context(source)
     for stack, prop, value in css_declarations(text):
         ctx = context_of(stack)
-        if prop.startswith("--"):
-            # page-wide variables (:root, html, body, @theme, a dark/light theme block) speak for the
-            # whole UI; ones set inside a component's own selector are local overrides
-            page = not stack or ctx != "default" or any(PAGE_SELECTOR.match(part.strip()) or part.startswith("@theme")
-                                                         for sel in stack for part in sel.split(","))
+        ctx = in_file if ctx == "default" else ctx
+        value = re.sub(r"\s*!(default|global|important)\b", "", value).strip()
+        if VARIABLE.match(prop):
+            # page-wide variables (:root, html, body, @theme, a dark/light theme block, a Sass or Less
+            # variable at the top of the file) speak for the whole UI; ones set inside a component's
+            # own selector are local overrides
+            # (@mixin, @layer and @media wrappers don't decide this: what they wrap does)
+            sels = [sel for sel in stack if not re.match(r"@(mixin|layer|media|supports|include)\b", sel)]
+            page = not sels or ctx != "default" or any(PAGE_SELECTOR.match(part.strip()) or part.startswith("@theme")
+                                                        for sel in sels for part in sel.split(","))
             if page:
-                page_vars[(ctx, prop)] = value
-            decls.append((ctx, prop, value, 1.0 if page else 0.3))
+                if any(sel.startswith("@mixin") for sel in stack):  # alternative themes: the first is the default
+                    page_vars.setdefault((ctx, prop), value)
+                else:  # the cascade: a later page-wide value wins
+                    page_vars[(ctx, prop)] = value
+                finds.css_vars.setdefault((ctx, prop), value)
+            scope = 1.0 if page else 0.3
+            if value.startswith("(") and prop[0] == "$":  # a Sass map: $theme-colors: ("primary": $blue, ...)
+                for key, item in re.findall(r"""['"]?([\w-]+)['"]?\s*:\s*([^,()]+(?:\([^()]*\))?)""", value[1:]):
+                    decls.append((ctx, key, item.strip(), scope, None))
+            else:
+                decls.append((ctx, prop, value, scope, None))
         elif prop in ("background", "background-color", "color") and any(
                 re.search(r"(^|[\s,])(:root|html|body)\b", s) for s in stack):
-            finds.add(parse_color(value), "bg" if prop != "color" else "text", 2.0, ctx, source)
-    for ctx, name, value, scope in decls:
-        seen = 0
-        while VAR.search(value) and seen < 6:  # follow var(--x) to its page-wide definition
-            ref = VAR.search(value).group(1)
-            value = page_vars.get((ctx, ref), page_vars.get(("default", ref), ""))
-            seen += 1
-        if "color-mix(" not in value:  # a tint of another colour, not a colour of its own
-            role, weight = role_of(name)
-            finds.add(parse_color(value, bare_triplet=True), role, weight * scope, ctx, source)
+            decls.append((ctx, prop, value, 2.0, "bg" if prop != "color" else "text"))
+    finds.pending += [d + (source, page_vars) for d in decls]
 
 
 def js_object_colors(text):
@@ -354,15 +413,15 @@ def read_manifest(text, source, finds):
     except ValueError:
         return
     if isinstance(data, dict):
-        finds.add(parse_color(str(data.get("theme_color", ""))), "accent", 3.0, "default", source)
+        finds.add(parse_color(str(data.get("theme_color", ""))), "chrome", 3.0, "default", source)
         finds.add(parse_color(str(data.get("background_color", ""))), "bg", 1.0, "default", source)
 
 
 def read_markup(text, source, finds, counts):
     for m in re.finditer(r"""<meta[^>]+name=["']theme-color["'][^>]*>""", text, re.I):
         content = re.search(r"""content=["']([^"']+)""", m.group())
-        if content:
-            finds.add(parse_color(content.group(1)), "accent", 3.0, "default", source)
+        if content:  # media="(prefers-color-scheme: dark)" makes it the dark mode's colour
+            finds.add(parse_color(content.group(1)), "chrome", 3.0, context_of([m.group()]), source)
     for style in re.findall(r"<style[^>]*>(.*?)</style>", text, re.S | re.I):
         read_css(style, source, finds)
     for name, shade in TAILWIND_CLASS.findall(text):
@@ -372,7 +431,7 @@ def read_markup(text, source, finds, counts):
 
 def scan(root, files):
     """Collect colour finds from the UI files in `files` (paths relative to root)."""
-    finds, counts, sources = Finds(), {}, set()
+    finds, counts = Finds(), {}
 
     def text_of(rel):
         try:
@@ -383,7 +442,7 @@ def scan(root, files):
         except OSError:
             return None
 
-    ui = [f for f in files if not STOCK.search(f) and not NOT_PRODUCT & set(f.split("/")[:-1])
+    ui = [f for f in files if not STOCK.search(f) and not EMAIL.search(f) and not NOT_PRODUCT & set(f.split("/")[:-1])
           and not re.search(r"\.(test|spec|stories|story)\.", f) and (
         os.path.splitext(f)[1].lower() in STYLE_EXTS | MARKUP_EXTS
         or THEME_FILE.match(f.split("/")[-1]) or MANIFEST_FILE.match(f.split("/")[-1])
@@ -393,7 +452,6 @@ def scan(root, files):
         text = text_of(rel)
         if not text:
             continue
-        before = len(finds.items)
         name, ext = rel.split("/")[-1], os.path.splitext(rel)[1].lower()
         if MANIFEST_FILE.match(name):
             read_manifest(text, rel, finds)
@@ -413,11 +471,10 @@ def scan(root, files):
                 if alpha_of(m.group()) >= 0.5 and not re.match(r"[\w-]", text[m.end():m.end() + 1] or " "):
                     c = to_hex(from_hex(m.group()))
                     counts[c] = counts.get(c, 0) + 0.5
-        if len(finds.items) > before:
-            sources.add(rel)
+    finds.resolve_css()
     for color, n in counts.items():
         finds.add(color, "any", min(n, 3.0), "default", "")
-    return finds, sorted(sources)
+    return finds, sorted({item[4] for item in finds.items if item[4]})
 
 
 # --- building the theme ---------------------------------------------------------------
@@ -437,7 +494,7 @@ def accents(finds, contexts):
     alert colours (status) least. Shades of one hue are merged into the strongest."""
     score, lead = {}, set()
     for color, r, w, ctx, _ in finds.items:
-        if r in ("accent", "any", "status") and not is_neutral(color):
+        if r in ("accent", "chrome", "any", "status") and not is_neutral(color):
             factor = 1.0 if ctx == contexts[0] else 0.6 if ctx in contexts else 0.4
             score[color] = score.get(color, 0) + w * factor * (0.6 if r == "status" else 1.0)
             if r != "status":
@@ -484,11 +541,13 @@ def build(finds):
         mode = "dark" if luminance(from_hex(base_bg[0])) < 0.18 else "light"
     else:
         text = ranked(finds, "text", ["default"])
-        mode = hint or ("dark" if ranked(finds, "bg", ["dark"]) else "light" if ranked(finds, "bg", ["light"])
+        # only light and dark variants: the one the UI defines more fully
+        weight = {m: sum(w for _, r, w, ctx, _ in finds.items if r == "bg" and ctx == m) for m in ("dark", "light")}
+        mode = hint or ("dark" if weight["dark"] and weight["dark"] >= weight["light"] else "light" if weight["light"]
                         else ("light" if luminance(from_hex(text[0])) < 0.18 else "dark") if text else None)
     contexts = ["default", mode, "dark" if mode == "light" else "light"] if base_bg else [mode, "default"]
     accent_list = accents(finds, contexts)
-    named = [c for c, r, *_ in finds.items if r in ("bg", "surface", "text", "accent")]
+    named = [c for c, r, *_ in finds.items if r in ("bg", "surface", "text", "accent", "chrome")]
     if not accent_list and len(named) < 2:
         return None
     mode = mode or "dark"
@@ -508,7 +567,9 @@ def build(finds):
     bg, surface = readable(bg, [room], 9, away), readable(surface, [room], 8, away)
 
     palette = [c for c, *_ in accent_list][:6]
-    named = ranked(finds, "accent", contexts)  # by name: primary, brand, accent, ...
+    # by name: primary, brand, accent, ... (one that vanishes into the background, like a white
+    # theme_color on a white page, is not an accent)
+    named = [c for c in ranked(finds, "accent", contexts) if contrast(c, bg) >= 1.5]
     if not brand or (named and is_neutral(named[0]) and contrast(named[0], bg) >= 3):
         # a monochrome UI (say a near-black primary): its main colour leads, other hues follow
         neutral = [c for c in named if is_neutral(c) and contrast(c, bg) >= 3]
@@ -524,19 +585,21 @@ def build(finds):
     accent = palette[0]
 
     a2 = palette[1] if len(palette) > 1 else accent
-    if mode == "dark":
-        stops = [mix(bg, accent, 0.10), bg, mix(bg, a2, 0.10)]
-        glow = [accent + "4d", a2 + "40"]
-    else:
-        stops = [mix(bg, accent, 0.05), bg, mix(bg, a2, 0.05)]
-        glow = [accent + "1f", a2 + "1a"]
-    theme = {"mode": mode, "background": stops, "glow": glow, "surface": surface}
-    under = backdrops(theme)
+    stops = [mix(bg, accent, 0.10), bg, mix(bg, a2, 0.10)] if mode == "dark" else \
+        [mix(bg, accent, 0.05), bg, mix(bg, a2, 0.05)]
     texts = ranked(finds, "text", contexts) + ["#ffffff" if mode == "dark" else mix("#000000", accent, 0.08)]
     text = next(c for c in texts if (luminance(from_hex(c)) > 0.4) == (mode == "dark") or c == texts[-1])
-    theme["text"] = readable(text, under, TARGET["text"], mode)
     mutes = [c for c in ranked(finds, "muted", contexts) if contrast(c, bg) >= 3]
-    theme["muted"] = readable(mutes[0] if mutes else mix(theme["text"], bg, 0.3), under, TARGET["other"], mode)
+    # the corner glows: strongest first, dimmed until the text reads well over them too
+    # (a very light accent glowing on a dark page can wash out even white text)
+    for strength in ((0x4d, 0x40, 0x33, 0x26, 0x1a, 0x0d) if mode == "dark" else (0x1f, 0x14, 0x0d)):
+        glow = [f"{accent}{strength:02x}", f"{a2}{strength * 5 // 6:02x}"]
+        theme = {"mode": mode, "background": stops, "glow": glow, "surface": surface}
+        under = backdrops(theme)
+        theme["text"] = readable(text, under, TARGET["text"], mode)
+        theme["muted"] = readable(mutes[0] if mutes else mix(theme["text"], bg, 0.3), under, TARGET["other"], mode)
+        if min(contrast(theme["text"], b) for b in under) >= TARGET["text"]:
+            break
     theme["palette"] = [readable(c, backdrops(theme, False), TARGET["other"], mode) for c in palette]
     theme["accent"] = theme["palette"][0]
     on = "#ffffff" if mode == "light" else mix(min(stops, key=lambda c: luminance(from_hex(c))), "#000000", 0.5)

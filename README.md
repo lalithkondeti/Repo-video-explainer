@@ -129,7 +129,7 @@ prints a warning and renders with captions only.
 `scripts/ui_theme.py` looks for the project's UI colours, strongest source first:
 
 - CSS custom properties, including light and dark blocks, Tailwind v4 `@theme`,
-  shadcn/ui HSL values and `oklch()`,
+  shadcn/ui HSL values and `oklch()`, and Sass or Less variables, followed across files,
 - theme and token files: `tailwind.config.*`, MUI or Chakra themes, JSON design tokens,
   chart palettes,
 - `theme_color` in a web manifest or `<meta name="theme-color">`, and SVG logos,
@@ -139,7 +139,7 @@ Names decide each colour's job: background, card surface, text, muted text, or a
 (`primary`, `brand`, `accent` lead; `success` and `danger` only fill out the palette).
 The video keeps the UI's light or dark look. Any colour that would be hard to read moves
 lighter or darker until it passes WCAG contrast: 7:1 for text and 4.5:1 for the rest.
-Template files, tests, examples and minified vendor CSS are ignored. To see what a repo
+Template files, email templates, tests, examples and minified vendor CSS are ignored. To see what a repo
 gives:
 
 ```bash
@@ -199,7 +199,7 @@ tests/                   pytest suite (run by CI with lint, type check and a rea
 ## Development
 
 ```bash
-python -m pytest                                        # 129 tests, Python 3.8 to 3.13
+python -m pytest                                        # 144 tests, Python 3.8 to 3.13
 ruff check --select E,F,W,B --line-length 160 scripts tests
 cd assets/remotion && npm ci && npm run typecheck       # TypeScript
 ```
