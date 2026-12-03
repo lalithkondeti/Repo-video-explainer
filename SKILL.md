@@ -1,6 +1,6 @@
 ---
 name: repo-explainer-video
-description: Turns a codebase into a 60-90 second MP4 explainer video so new engineers can understand a repo in about a minute. It analyzes the repo's structure (languages, manifests, entry points, module dependency graph, folder tree, README, run/test commands), writes a schema-validated storyboard, and renders Overview, Tech Stack, an animated Architecture diagram, How It Works, Project Structure and Get Started sections with Remotion. Adds captions and a free local voiceover (Kokoro), or OpenAI or ElevenLabs voices with the user's own key. Works on any language. Use when the user asks to "make a video explaining this repo", for a "repo walkthrough video", an "onboarding video for this codebase", a codebase overview or explainer video, or to explain a project's architecture as a video.
+description: Turns a codebase into a 60-90 second MP4 explainer video so new engineers can understand a repo in about a minute. It analyzes the repo's structure (languages, manifests, entry points, module dependency graph, folder tree, README, run/test commands), writes a schema-validated storyboard, and renders Overview, Tech Stack, an animated Architecture diagram, How It Works, Project Structure and Get Started sections with Remotion, in the colours of the project's own UI when it has one. Adds captions and a free local voiceover (Kokoro), or OpenAI or ElevenLabs voices with the user's own key. Works on any language. Use when the user asks to "make a video explaining this repo", for a "repo walkthrough video", an "onboarding video for this codebase", a codebase overview or explainer video, or to explain a project's architecture as a video.
 license: MIT
 compatibility: Needs Python 3.8+ and Node.js 18+. The first render downloads Remotion and a headless Chrome (about 800 MB).
 ---
@@ -50,6 +50,8 @@ Read all of `out/analysis.json`. Key fields:
 - `modules` + `dependencyGraph.edges`: the architecture. `from` imports `to`.
 - `tree`, `tests`: the project structure.
 - `readme`, `commands`, `contributing`: the overview and get-started content.
+- `theme`: the colours of the project's own UI (CSS variables, Tailwind, theme files,
+  logo), already adjusted to be readable, or `null` when the repo has no UI.
 - `warnings`: gaps you must handle, such as no README, no manifest, a large repo that
   was sampled, or unresolved imports.
 
@@ -88,6 +90,10 @@ how to set durations). The skeleton:
   ]
 }
 ```
+
+If `theme` in the analysis is not null, copy `theme.video` unchanged into
+`settings.theme`, so the video wears the project's own colours. Otherwise leave
+`settings.theme` out and the template's bright default is used.
 
 Section ids, in order: `overview`, `tech-stack`, `architecture`, `key-concepts`,
 `how-it-works`, `structure`, `highlights`, `get-started`. Include only the sections the
@@ -143,6 +149,8 @@ Tell the user:
 - the MP4 path and its duration,
 - the sections included,
 - whether the voiceover was used (and which voice) or fell back to captions,
+- the colours used: the project's own (name the files in `theme.sources` and the accent)
+  or the default theme because no UI was found,
 - any analysis warnings that limited accuracy.
 
 Suggest adding `out/` to `.gitignore`.

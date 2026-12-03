@@ -21,6 +21,10 @@ Captions are on by default. A spoken voiceover is optional: free and local by de
 ([Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), no API key), or OpenAI or ElevenLabs
 with your own key. Captions follow the voice sentence by sentence.
 
+The video wears the project's own colours. If the repo has a UI, the skill reads its
+palette and builds the theme from it, light or dark as the UI is; otherwise it uses a
+bright default.
+
 ## Example
 
 ![Every section of the example video, one still each](examples/full-stack-fastapi-template-contact-sheet.png)
@@ -120,6 +124,32 @@ To use a Python and model you already have, set `KOKORO_PYTHON` and `KOKORO_MODE
 If the voiceover can't be made (no suitable Python, no key, a failed request), `render.py`
 prints a warning and renders with captions only.
 
+### Colours
+
+`scripts/ui_theme.py` looks for the project's UI colours, strongest source first:
+
+- CSS custom properties, including light and dark blocks, Tailwind v4 `@theme`,
+  shadcn/ui HSL values and `oklch()`,
+- theme and token files: `tailwind.config.*`, MUI or Chakra themes, JSON design tokens,
+  chart palettes,
+- `theme_color` in a web manifest or `<meta name="theme-color">`, and SVG logos,
+- Tailwind colour classes and hex colours repeated across styles and components.
+
+Names decide each colour's job: background, card surface, text, muted text, or accent
+(`primary`, `brand`, `accent` lead; `success` and `danger` only fill out the palette).
+The video keeps the UI's light or dark look. Any colour that would be hard to read moves
+lighter or darker until it passes WCAG contrast: 7:1 for text and 4.5:1 for the rest.
+Template files, tests, examples and minified vendor CSS are ignored. To see what a repo
+gives:
+
+```bash
+python scripts/ui_theme.py path/to/repo
+```
+
+The theme lands in `analysis.json` as `theme` and in the storyboard as `settings.theme`,
+where you can edit it; the validator rejects colours that are hard to read. The contact
+sheet from `--frames` ends with a strip of the theme's colours.
+
 ## How it works
 
 ```
@@ -143,9 +173,11 @@ repo ──analyze_repo.py──▶ analysis.json ──Claude──▶ storyboa
 - **`references/storyboard.schema.json`** defines the storyboard: each section's on-screen
   text, diagram nodes and edges, narration (also used for captions) and duration, with
   text limits that keep 1080p frames readable.
+- **`scripts/ui_theme.py`** reads the UI's colours and builds a readable video theme
+  (see Colours above).
 - **`scripts/validate_storyboard.py`** checks the schema, section order, diagram edges,
-  total length (within 10% of the target), narration pace, and with `--repo`, that every
-  path in the video exists.
+  total length (within 10% of the target), narration pace, theme contrast, and with
+  `--repo`, that every path in the video exists.
 - **`assets/remotion/`** is the Remotion project: one React component per section in
   `src/sections/`, plus the title cards, progress bar and captions. The architecture
   diagram lays modules out by dependency depth and adds them one at a time.
@@ -157,7 +189,7 @@ repo ──analyze_repo.py──▶ analysis.json ──Claude──▶ storyboa
 
 ```
 SKILL.md                 instructions Claude follows
-scripts/                 analyze_repo.py, validate_storyboard.py, voiceover.py, render.py
+scripts/                 analyze_repo.py, ui_theme.py, validate_storyboard.py, voiceover.py, render.py
 references/              storyboard schema and section-by-section guide
 assets/remotion/         the Remotion video template
 examples/                a storyboard, the video rendered from it, and its contact sheet
@@ -167,7 +199,7 @@ tests/                   pytest suite (run by CI with lint, type check and a rea
 ## Development
 
 ```bash
-python -m pytest                                        # 75+ tests, Python 3.8 to 3.13
+python -m pytest                                        # 129 tests, Python 3.8 to 3.13
 ruff check --select E,F,W,B --line-length 160 scripts tests
 cd assets/remotion && npm ci && npm run typecheck       # TypeScript
 ```
@@ -190,6 +222,8 @@ storyboard with real Remotion and keeps the MP4 and contact sheet as a build art
 - The OpenAI and ElevenLabs voices have been tested against mocks of their speech
   endpoints, not the live services. Kokoro has been tested for real.
 - Kokoro's voices are tuned for English; other languages are not supported here.
+- Colours are read from source files, not from the running app, so colours set at run
+  time or only in raster images (PNG or ICO logos) are not seen.
 
 ## License
 
