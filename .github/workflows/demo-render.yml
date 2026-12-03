@@ -3,7 +3,7 @@ name: Demo render
 on:
   push:
     branches: [claude/project-thread-924iy1]
-    paths: [demo/storyboard.json]
+    paths: [demo/storyboard.json, .github/workflows/demo-render.yml]
 permissions:
   contents: write
 jobs:
@@ -26,7 +26,7 @@ jobs:
             | python -u -c "import sys, time; t = time.time(); [print(f'{time.time() - t:6.1f}s {l}', end='', flush=True) for l in sys.stdin]" \
             | tee demo/out/render-log.txt
           ffprobe -v error -show_entries format=duration:stream=codec_name,width,height,sample_rate,color_primaries,color_transfer,color_space -of default=nw=1 demo/out/hansa-explainer.mp4 | tee demo/out/probe.txt
-          ffmpeg -v error -i demo/out/hansa-explainer.mp4 -af volumedetect -f null - 2>&1 | grep -E "mean_volume|max_volume" | tee -a demo/out/probe.txt
+          ffmpeg -hide_banner -nostats -i demo/out/hansa-explainer.mp4 -af volumedetect -vn -f null - 2>&1 | grep -E "mean_volume|max_volume" | tee -a demo/out/probe.txt || true
       - name: Commit the output
         run: |
           git config user.name "github-actions[bot]"
