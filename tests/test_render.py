@@ -15,9 +15,12 @@ import subprocess
 import sys
 import threading
 import wave
+import zlib
 
 import pytest
 from conftest import SCRIPTS, minimal_storyboard
+
+import ui_theme
 
 FFMPEG = shutil.which("ffmpeg")
 FFPROBE = shutil.which("ffprobe")
@@ -99,6 +102,24 @@ def probe_seconds(path):
     return float(out)
 
 
+def swatches(theme):
+    return [theme["background"][1], theme["surface"], theme["text"], theme["muted"]] + theme["palette"]
+
+
+def strip_colours(path, width, height):
+    """Colours of the swatches along the middle of the contact sheet's bottom strip."""
+    data = open(path, "rb").read()
+    raw = zlib.decompress(data[data.index(b"IDAT") + 4:data.index(b"IEND") - 8])
+    stride = width * 3 + 1
+    row = raw[(height - 36) * stride + 1:(height - 35) * stride]
+    found = []
+    for x in range(width):
+        c = "#" + row[x * 3:x * 3 + 3].hex()
+        if c != "#808080" and (not found or found[-1] != c):
+            found.append(c)
+    return found
+
+
 def test_full_run_with_frames(tmp_path, env):
     r, out = render(tmp_path, env, None, "--frames")
     assert r.returncode == 0, r.stdout + r.stderr
@@ -108,7 +129,8 @@ def test_full_run_with_frames(tmp_path, env):
     assert frames == ["01-overview.png", "02-architecture.png", "03-get-started.png", "contact-sheet.png"]
     sheet = subprocess.run([FFPROBE, "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0",
                             str(out.parent / "frames" / "contact-sheet.png")], capture_output=True, text=True)
-    assert sheet.stdout.strip() == "1920,360"  # three 640x360 tiles in one row
+    assert sheet.stdout.strip() == "1920,432"  # three 640x360 tiles in one row, then the colour strip
+    assert strip_colours(out.parent / "frames" / "contact-sheet.png", 1920, 432) == swatches(ui_theme.DEFAULT)
 
     _, log, work = env
     props = json.loads((work / "props.json").read_text())

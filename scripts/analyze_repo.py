@@ -7,7 +7,7 @@ Usage:
 Standard library only (Python 3.8+; TOML manifests are parsed only on 3.11+).
 The output describes languages, manifests, frameworks, infrastructure, entry
 points, a module dependency graph, a folder tree, the README and run/test
-commands. Every path in the output is relative to the repo root, with "/".
+commands, and the colours of the project's own UI (see ui_theme.py). Every path in the output is relative to the repo root, with "/".
 """
 import argparse
 import json
@@ -17,6 +17,8 @@ import stat
 import subprocess
 import sys
 from collections import Counter, defaultdict
+
+import ui_theme
 
 try:
     import tomllib
@@ -950,6 +952,11 @@ def analyze(root):
         description = readme.get("summary")
     name = next((m["name"] for m in manifests if "/" not in m["path"] and m.get("name")), None)
     tree, tree_truncated = build_tree(files)
+    try:
+        theme = ui_theme.repo_theme(root, files)
+    except Exception as e:  # colours are a nicety: never fail the analysis over them
+        theme = None
+        warnings.append(f"Could not read the UI colours ({e}); the video uses the default theme")
 
     return {
         "schemaVersion": 1,
@@ -974,6 +981,7 @@ def analyze(root):
         "tests": {"files": len(test_files), "dirs": test_dirs[:10], "examples": test_files[:5]},
         "contributing": contributing[0] if contributing else None,
         "license": licenses[0] if licenses else None,
+        "theme": theme,
         "warnings": warnings,
     }
 

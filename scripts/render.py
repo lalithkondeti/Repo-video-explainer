@@ -34,6 +34,7 @@ import zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from validate_storyboard import validate  # noqa: E402
+from ui_theme import DEFAULT as DEFAULT_THEME, from_hex  # noqa: E402
 from voiceover import DEFAULT_VOICE, make_voiceover  # noqa: E402
 
 TEMPLATE = os.path.join(HERE, "..", "assets", "remotion")
@@ -153,17 +154,20 @@ def extract_frames(video, sb, frames_dir, workdir):
         paths.append(path)
         t += d
     if len(paths) > 1:
-        paths.append(contact_sheet(paths, os.path.join(frames_dir, "contact-sheet.png"), workdir))
+        theme = sb["settings"].get("theme") or DEFAULT_THEME
+        paths.append(contact_sheet(paths, os.path.join(frames_dir, "contact-sheet.png"), workdir, theme))
     return paths
 
 
-def contact_sheet(frames, path, workdir, cols=3, w=640, h=360):
-    """Tile the section stills into one PNG, so a single look shows the whole video.
+def contact_sheet(frames, path, workdir, theme=None, cols=3, w=640, h=360):
+    """Tile the section stills into one PNG, so a single look shows the whole video,
+    with a strip of the theme's colours underneath (background, surface, text, muted, palette).
 
     Remotion's bundled ffmpeg has no tiling filters, so ffmpeg only scales each still
     to raw RGB and the grid is assembled and written as a PNG here (standard library)."""
     rows = -(-len(frames) // cols)
-    canvas = bytearray(cols * w * rows * h * 3)  # black background
+    strip = 72 if theme else 0
+    canvas = bytearray(cols * w * (rows * h + strip) * 3)  # black background
     for i, frame in enumerate(frames):
         result = subprocess.run([npx(), "remotion", "ffmpeg", "-v", "error", "-i", frame, "-vf", f"scale={w}:{h}",
                                  "-f", "image2pipe", "-c:v", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], cwd=workdir, capture_output=True)
@@ -173,7 +177,20 @@ def contact_sheet(frames, path, workdir, cols=3, w=640, h=360):
         for y in range(h):
             start = ((y0 + y) * cols * w + x0) * 3
             canvas[start:start + w * 3] = result.stdout[y * w * 3:(y + 1) * w * 3]
-    write_png(path, cols * w, rows * h, canvas)
+    if theme:  # swatches on a mid-grey band, so both very dark and very light colours show
+        swatches = [theme["background"][1], theme["surface"], theme["text"], theme["muted"]] + theme["palette"]
+        width, pad = cols * w, 12
+        size = (width - pad * (len(swatches) + 1)) // len(swatches)
+        grey = b"\x80\x80\x80" * width
+        row = bytearray(grey)
+        for k, color in enumerate(swatches):
+            x = pad + k * (size + pad)
+            row[x * 3:(x + size) * 3] = bytes(round(c * 255) for c in from_hex(color)) * size
+        for y in range(strip):
+            line = row if pad <= y < strip - pad else grey
+            start = (rows * h + y) * width * 3
+            canvas[start:start + width * 3] = line
+    write_png(path, cols * w, rows * h + strip, canvas)
     return path
 
 

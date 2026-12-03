@@ -6,7 +6,8 @@ Usage:
 
 Checks the storyboard against references/storyboard.schema.json, then checks
 what a schema cannot express: section order, diagram edges, total length,
-narration pace and (with --repo) that every path shown exists in the repo.
+narration pace, theme contrast and (with --repo) that every path shown exists
+in the repo.
 Exit code 0 = valid, 1 = invalid. Standard library only.
 """
 import argparse
@@ -14,6 +15,8 @@ import json
 import os
 import re
 import sys
+
+import ui_theme
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCHEMA_PATH = os.path.join(HERE, "..", "references", "storyboard.schema.json")
@@ -34,6 +37,9 @@ def check(schema, value, where, root, errors):
         return check(node, value, where, root, errors)
     if "oneOf" in schema:
         return check_one_of(schema["oneOf"], value, where, root, errors)
+    if "enum" in schema and value not in schema["enum"]:
+        errors.append(f"{where}: must be one of {', '.join(json.dumps(v) for v in schema['enum'])}")
+        return
     if "const" in schema and value != schema["const"]:
         errors.append(f"{where}: must be {json.dumps(schema['const'])}")
         return
@@ -136,6 +142,10 @@ def semantic_checks(sb, repo, errors):
                 seen.add((e["from"], e["to"]))
         if s["id"] == "get-started" and not any(c.get(k) for k in ("install", "run", "test")):
             errors.append(f"sections[{i}].content: give at least one install, run or test command")
+
+    theme = sb["settings"].get("theme")
+    for problem in ui_theme.problems(theme) if theme else []:
+        errors.append(f"settings.theme: {problem}")
 
     if repo:
         for where, path in shown_paths(sections):
