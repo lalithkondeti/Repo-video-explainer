@@ -171,3 +171,13 @@ def test_python_from_import_of_submodules(make_repo):
     e = edges(a)
     assert ("app/urls.py", "app/views.py") in e
     assert ("app/views.py", "app/models.py") in e
+
+
+def test_readme_folder_tree_is_not_a_command(make_repo):
+    readme = ("# Shop\n\nA shop.\n\n```bash\nnpm run dev   # starts on port 3000\n```\n\n"
+              "```\nshop/\n├── docker-compose.yml   # postgres + backend\n│   └── tests/   # pytest suite\n"
+              "└── .github/workflows/ci.yml   # build on every push\n```\n")
+    a = analyze_repo.analyze(make_repo({"README.md": readme, "app.py": "print(1)\n"}))
+    cmds = [c["cmd"] for group in a["commands"].values() for c in group]
+    assert "npm run dev" in cmds
+    assert not any(c[0] in "├│└" or "#" in c for c in cmds), cmds

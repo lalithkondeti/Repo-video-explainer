@@ -738,6 +738,12 @@ CMD_LANGS = {"", "bash", "sh", "shell", "console", "zsh", "shell-session", "sh-s
              "powershell", "pwsh", "ps1", "cmd", "bat", "terminal"}
 
 
+# A folder tree drawn in a code block ("├── src/  # app code") is not a command.
+TREE_CHARS = set("│├└┌┐┘┬┴┼─|`")
+# "npm run dev   # starts on :3000" -> "npm run dev"
+TRAILING_COMMENT = re.compile(r"\s{2,}#.*$")
+
+
 def classify(cmd):
     c = " " + cmd.lower() + " "
     if re.search(r"\b(pytest|tox|nox|jest|vitest|rspec|ctest|phpunit|mocha|playwright test)\b", c) or \
@@ -768,8 +774,9 @@ def readme_commands(root, rel):
                 if not s.startswith("$ "):
                     continue
                 s = s[2:].strip()
-            if not s or s.startswith(("#", "//", "REM ")) or len(s) > 120:
+            if not s or s.startswith(("#", "//", "REM ")) or s[0] in TREE_CHARS or len(s) > 120:
                 continue
+            s = TRAILING_COMMENT.sub("", s)
             kind = classify(s)
             if kind:
                 out.append((kind, s))
