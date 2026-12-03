@@ -23,6 +23,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.request
 import wave
 from array import array
@@ -177,11 +178,13 @@ def kokoro_voiceover(texts, paths, voice, cache):
     exe = kokoro_python(cache)
     spec = {"model": kokoro_model(cache), "voice": voice,
             "jobs": [{"sentences": sentences(t), "out": paths[i]} for i, t in enumerate(texts)]}
-    jobs = os.path.join(os.path.dirname(paths[0]), "jobs.json")
-    with open(jobs, "w", encoding="utf-8") as f:
+    fd, jobs = tempfile.mkstemp(suffix=".json")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(spec, f)
-    result = subprocess.run([exe, os.path.abspath(__file__), "--kokoro-worker", jobs], capture_output=True, text=True)
-    os.remove(jobs)
+    try:
+        result = subprocess.run([exe, os.path.abspath(__file__), "--kokoro-worker", jobs], capture_output=True, text=True)
+    finally:
+        os.remove(jobs)
     if result.returncode != 0:
         lines = (result.stderr.strip() or result.stdout.strip() or "no output").splitlines()
         raise RuntimeError(f"Kokoro failed: {lines[-1]}")
@@ -191,6 +194,8 @@ def kokoro_voiceover(texts, paths, voice, cache):
 def make_voiceover(texts, paths, tts="kokoro", voice=None, cache="."):
     """Speak each text into the WAV at the same index of paths. Returns [{seconds, times}, ...]."""
     voice = voice or DEFAULT_VOICE[tts]
+    for path in paths:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     if tts == "kokoro":
         return kokoro_voiceover(texts, paths, voice, cache)
     speak = {"openai": openai_pcm, "elevenlabs": elevenlabs_pcm}[tts]

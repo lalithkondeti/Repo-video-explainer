@@ -228,7 +228,6 @@ def test_kokoro_is_the_default_voice(tmp_path, env, kokoro):
     assert first["sentenceTimes"] == [[0, 2.5], [2.75, 4.25]] and first["audioSeconds"] == 4.25
     assert [len(s["sentenceTimes"]) for s in props["sections"]] == [2, 1, 1]
     assert [s["durationSeconds"] for s in props["sections"]] == [10, 10, 10]
-    assert not (env[2] / "public" / "narration" / "jobs.json").exists()
 
 
 def test_long_voiceover_extends_its_section(tmp_path, env, kokoro):
