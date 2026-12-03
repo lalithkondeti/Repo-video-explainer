@@ -32,9 +32,11 @@ bright default.
 [`examples/full-stack-fastapi-template-explainer.mp4`](examples/full-stack-fastapi-template-explainer.mp4)
 is a 90-second, 1920x1080, captions-only video of
 [fastapi/full-stack-fastapi-template](https://github.com/fastapi/full-stack-fastapi-template)
-(commit `f8c6c14`), with all eight sections. It was rendered from
+(commit `f8c6c14`), with all eight sections, in the colours the skill read from that
+project's `frontend/src/index.css` (FastAPI's teal on white). It was rendered from
 [`examples/full-stack-fastapi-template-storyboard.json`](examples/full-stack-fastapi-template-storyboard.json).
-The picture above is the contact sheet `render.py --frames` writes for the visual check.
+The picture above is the contact sheet `render.py --frames` writes for the visual check,
+with the theme's colours along the bottom.
 
 ## Requirements
 
