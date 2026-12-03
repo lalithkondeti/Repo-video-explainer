@@ -20,6 +20,7 @@ import zlib
 import pytest
 from conftest import SCRIPTS, minimal_storyboard
 
+import render as render_py
 import ui_theme
 
 FFMPEG = shutil.which("ffmpeg")
@@ -118,6 +119,25 @@ def strip_colours(path, width, height):
         if c != "#808080" and (not found or found[-1] != c):
             found.append(c)
     return found
+
+
+def test_contact_sheet_fills_empty_cells_with_the_background(tmp_path, env, monkeypatch):
+    """Three stills on a two-column sheet: the fourth cell is the theme's background, not black."""
+    monkeypatch.setenv("PATH", env[0]["PATH"])
+    monkeypatch.setenv("FAKE_LOG", env[0]["FAKE_LOG"])
+    frames = []
+    for i, color in enumerate(("red", "green", "blue")):
+        frames.append(str(tmp_path / f"{i}.png"))
+        subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", f"color={color}:s=64x36", "-frames:v", "1", frames[-1]], check=True)
+    theme = dict(ui_theme.DEFAULT, background=["#000000", "#faf7f2", "#000000"])
+    sheet = render_py.contact_sheet(frames, str(tmp_path / "sheet.png"), str(tmp_path), theme, cols=2, w=64, h=36)
+    data = open(sheet, "rb").read()
+    raw = zlib.decompress(data[data.index(b"IDAT") + 4:data.index(b"IEND") - 8])
+    stride = 2 * 64 * 3 + 1
+    row = raw[54 * stride + 1:55 * stride]  # the second row of tiles
+    assert row[96 * 3:96 * 3 + 3].hex() == "faf7f2"  # the empty cell
+    blue = row[32 * 3:32 * 3 + 3]
+    assert blue[0] <= 2 and blue[1] <= 2 and blue[2] >= 253  # the blue still
 
 
 def test_full_run_with_frames(tmp_path, env):

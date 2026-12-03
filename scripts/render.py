@@ -167,7 +167,9 @@ def contact_sheet(frames, path, workdir, theme=None, cols=3, w=640, h=360):
     to raw RGB and the grid is assembled and written as a PNG here (standard library)."""
     rows = -(-len(frames) // cols)
     strip = 72 if theme else 0
-    canvas = bytearray(cols * w * (rows * h + strip) * 3)  # black background
+    # empty cells (fewer sections than the grid holds) take the video's own background colour
+    fill = bytes(round(c * 255) for c in from_hex(theme["background"][1])) if theme else b"\0\0\0"
+    canvas = bytearray(fill * (cols * w * (rows * h + strip)))
     for i, frame in enumerate(frames):
         result = subprocess.run([npx(), "remotion", "ffmpeg", "-v", "error", "-i", frame, "-vf", f"scale={w}:{h}",
                                  "-f", "image2pipe", "-c:v", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], cwd=workdir, capture_output=True)
