@@ -3,12 +3,15 @@
 
 Usage:
     python render.py out/storyboard.json [-o out/NAME-explainer.mp4] [--repo PATH] [--frames]
+                     [--browser-executable PATH]
 
 Steps: validate the storyboard, copy templates/remotion into a cached work
 directory (npm dependencies are installed once), optionally synthesise a
 voiceover, render, then report the real duration of the MP4.
 Needs Python 3.8+ and Node.js 18+. The first render downloads a headless
-Chrome for Remotion.
+Chrome for Remotion; if your network blocks that download, pass
+--browser-executable (or set REMOTION_BROWSER_EXECUTABLE) to use a Chrome or
+Chromium that is already installed.
 
 Narration (settings.narration = true) uses the OpenAI speech API and needs
 OPENAI_API_KEY. Without a key, or if a request fails, the video is rendered
@@ -48,6 +51,17 @@ def npx():
     return exe
 
 
+def check_node():
+    """Exit with a clear message unless Node.js 18+ is on PATH."""
+    node = shutil.which("node")
+    if not node:
+        sys.exit("error: Node.js not found. Install Node.js 18+ from https://nodejs.org")
+    version = subprocess.run([node, "--version"], capture_output=True, text=True).stdout.strip()
+    m = re.match(r"v(\d+)", version)
+    if m and int(m.group(1)) < 18:
+        sys.exit(f"error: Node.js {version} is too old; Remotion needs Node.js 18+")
+
+
 def run(cmd, cwd, capture=False):
     result = subprocess.run(cmd, cwd=cwd, capture_output=capture, text=True)
     if result.returncode != 0:
@@ -76,14 +90,18 @@ def prepare_workdir(workdir):
             with open(path, "rb") as f:
                 digest.update(f.read())
     stamp = os.path.join(workdir, ".deps-stamp")
-    current = open(stamp).read() if os.path.exists(stamp) else ""
+    current = ""
+    if os.path.exists(stamp):
+        with open(stamp) as f:
+            current = f.read()
     if current != digest.hexdigest() or not os.path.isdir(os.path.join(workdir, "node_modules")):
         log("installing Remotion dependencies (first run only)...")
         npm = shutil.which("npm")
         if not npm:
             sys.exit("error: npm not found. Install Node.js 18+ from https://nodejs.org")
         has_lock = os.path.exists(os.path.join(workdir, "package-lock.json"))
-        run([npm, "ci" if has_lock else "install", "--no-audit", "--no-fund"], workdir)
+        # Dev dependencies (TypeScript, type definitions) are only for checking the template.
+        run([npm, "ci" if has_lock else "install", "--omit=dev", "--no-audit", "--no-fund"], workdir)
         with open(stamp, "w") as f:
             f.write(digest.hexdigest())
 
@@ -159,6 +177,9 @@ def main():
     ap.add_argument("--repo", help="repo root, to check that every path shown exists")
     ap.add_argument("--frames", action="store_true", help="also save one PNG per section next to the MP4")
     ap.add_argument("--workdir", default=DEFAULT_WORKDIR, help=f"render work directory (default: {DEFAULT_WORKDIR})")
+    ap.add_argument("--browser-executable", default=os.environ.get("REMOTION_BROWSER_EXECUTABLE"),
+                    help="use this Chrome/Chromium instead of downloading one "
+                         "(default: $REMOTION_BROWSER_EXECUTABLE)")
     args = ap.parse_args()
 
     with open(args.storyboard, encoding="utf-8") as f:
@@ -174,7 +195,14 @@ def main():
     output = os.path.abspath(args.output or os.path.join("out", f"{slug}-explainer.mp4"))
     os.makedirs(os.path.dirname(output), exist_ok=True)
     workdir = os.path.abspath(args.workdir)
+    browser = None
+    if args.browser_executable:
+        browser = os.path.abspath(os.path.expanduser(args.browser_executable))
+        if not os.path.isfile(browser):
+            print(f"error: --browser-executable {args.browser_executable} is not a file")
+            return 1
 
+    check_node()
     prepare_workdir(workdir)
     if sb["settings"].get("narration"):
         sb = add_narration(sb, workdir)
@@ -183,7 +211,10 @@ def main():
         json.dump(sb, f, ensure_ascii=False)
 
     log(f"rendering {len(sb['sections'])} sections -> {output}")
-    run([npx(), "remotion", "render", "src/index.ts", "RepoExplainer", output, f"--props={props}"], workdir)
+    cmd = [npx(), "remotion", "render", "src/index.ts", "RepoExplainer", output, f"--props={props}"]
+    if browser:
+        cmd.append(f"--browser-executable={browser}")
+    run(cmd, workdir)
 
     seconds = media_seconds(output, workdir)
     log(f"done: {output} ({seconds:.1f}s, target {sb['settings']['targetSeconds']}s)")

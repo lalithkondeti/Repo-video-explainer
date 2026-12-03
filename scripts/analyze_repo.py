@@ -297,7 +297,7 @@ def parse_manifest(root, rel, warnings):
         if m:
             info["name"] = m.group(1)
         for block in re.findall(r"^require\s*\(([^)]*)\)", text, re.M):
-            deps += [l.split()[0] for l in block.splitlines() if l.strip() and not l.strip().startswith("//")]
+            deps += [ln.split()[0] for ln in block.splitlines() if ln.strip() and not ln.strip().startswith("//")]
         deps += re.findall(r"^require[ \t]+([^\s(]\S*)[ \t]+\S+", text, re.M)
     elif name == "Cargo.toml":
         data = load_toml(root, rel, warnings)
@@ -403,7 +403,10 @@ def partition_modules(code):
     if not code:
         return []
     modules = [(".", "dir", sorted(code))]
-    size = lambda m: sum(code[f] for f in m[2])
+
+    def size(m):
+        return sum(code[f] for f in m[2])
+
     threshold = sum(code.values()) / 8
     for _ in range(200):
         modules.sort(key=lambda m: -size(m))
@@ -640,7 +643,7 @@ def build_modules(root, files, code, manifests, warnings):
                         "path": key if kind == "file" else (key[:-1] or ".") if kind == "rest"
                         else ("." if key == "." else key + "/"),
                         "files": len(mfiles), "bytes": sum(code[f] for f in mfiles),
-                        "languages": [l for l, _ in langs.most_common(3)]})
+                        "languages": [lang for lang, _ in langs.most_common(3)]})
     dirs = dir_index(file_module)
 
     code_list = sorted(code)
@@ -745,7 +748,7 @@ def readme_commands(root, rel):
         if lang not in CMD_LANGS:
             continue
         prompt_only = lang in ("console", "shell-session", "sh-session", "terminal") or \
-            any(l.lstrip().startswith("$ ") for l in body.splitlines())
+            any(ln.lstrip().startswith("$ ") for ln in body.splitlines())
         for line in body.splitlines():
             s = line.strip()
             if prompt_only:
@@ -891,8 +894,8 @@ def analyze(root):
         lang_bytes[language_of(f)] += s
         lang_files[language_of(f)] += 1
     total = sum(lang_bytes.values()) or 1
-    languages = [{"name": l, "files": lang_files[l], "bytes": b, "percent": round(100 * b / total, 1)}
-                 for l, b in lang_bytes.most_common()]
+    languages = [{"name": lang, "files": lang_files[lang], "bytes": b, "percent": round(100 * b / total, 1)}
+                 for lang, b in lang_bytes.most_common()]
     if not code:
         warnings.append("No source code files recognised")
 
