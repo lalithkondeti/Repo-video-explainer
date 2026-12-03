@@ -38,16 +38,24 @@ TARGET = {"text": 7.0, "other": 4.5}   # what build() aims for
 MINIMUM = {"text": 4.5, "other": 3.0}  # what problems() accepts in a hand-edited theme
 
 STYLE_EXTS = {".css", ".scss", ".sass", ".less", ".pcss", ".styl"}
-MARKUP_EXTS = {".html", ".htm", ".vue", ".svelte", ".astro", ".jsx", ".tsx"}
+MARKUP_EXTS = {".html", ".htm", ".vue", ".svelte", ".astro", ".jsx", ".tsx",
+               ".heex", ".eex", ".leex", ".erb", ".jinja", ".jinja2", ".j2", ".hbs", ".handlebars", ".twig",
+               ".njk", ".liquid", ".razor", ".cshtml"}
 THEME_FILE = re.compile(r"(?i)^(tailwind\.config|[\w-]*(theme|colou?rs?|palette|tokens?|brand)[\w-]*)"
                         r"(\.[\w-]+)*\.(js|cjs|mjs|ts|cts|mts|jsx|tsx|json)$")
 MANIFEST_FILE = re.compile(r"(?i)^(manifest|site)\.(webmanifest|json)$")
-LOGO_FILE = re.compile(r"(?i)^(logo|brand|icon|favicon|mark|logomark|wordmark)[\w.-]*\.svg$")
+# The project's own logo and its variants (logo-dark.svg, favicon.svg), not partner logos (logo-acme.svg) or UI icons
+LOGO_FILE = re.compile(r"(?i)^(logo|brand|favicon|logomark|wordmark|icon|mark)([-_.](light|dark|white|black|mono|color|colour|"
+                       r"full|small|large|sm|lg|icon|mark|symbol|wordmark|text|type|horizontal|vertical|square|round|"
+                       r"inverse|inverted|primary|\d+(x\d+)?))*\.svg$")
 # Stock files from project templates and libraries: they say nothing about this project.
 STOCK = re.compile(r"(?i)(^|/)(next|vercel|vite|react|svelte|nuxt|astro|file|globe|window|turborepo|"
-                   r"deno|electron|tauri|angular)\.svg$|(^|/)(bootstrap|bulma|foundation|normalize|reset|"
-                   r"sanitize|prism|highlight|github-markdown|font-?awesome|animate|swagger-ui)[\w.-]*\.(s?css|less)$"
-                   r"|\.min\.(css|js)$")
+                   r"deno|electron|tauri|angular)\.svg$|(^|/)_?([\w]+[-_])?(bootstrap|bulma|foundation|normalize|reset|"
+                   r"sanitize|prism|highlight|hljs|pygments|syntax|codemirror|monaco|github-markdown|font-?awesome|"
+                   r"animate|swagger-ui)[\w.-]*\.(s?css|less|styl)$|\.min\.(css|js)$"
+                   r"|(^|/)(vendors?|third[_-]party|bower_components|font-?awesome|fonts)/")
+# (theme_color, background_color) as Vue CLI and Create React App leave them.
+STOCK_MANIFESTS = {("#4dba87", "#000000"), ("#000000", "#ffffff")}
 # Email templates style mail, not the app.
 EMAIL = re.compile(r"(?i)(^|/|[_.-])(e?mails?|mailers?|newsletters?)([/_.-])")
 # Demo, test and fixture UIs are not the project's own look (docs sites are: they carry the brand).
@@ -284,17 +292,26 @@ class Finds:
 
 
 def context_of(selectors):
-    text = " ".join(selectors)
-    if DARK_SELECTOR.search(text):
-        return "dark"
-    if LIGHT_SELECTOR.search(text):
-        return "light"
-    return "default"
+    """default, dark or light for a nest of selectors and @media wrappers (innermost decides).
+    A selector list that names a mode and also the bare page (html[data-theme=light], :root)
+    is the default; ':not(.dark)' names no mode."""
+    ctx = "default"
+    for sel in selectors:
+        parts = [re.sub(r":not\([^()]*\)", "", p).strip() for p in sel.split(",")]
+        marks = ["dark" if DARK_SELECTOR.search(p) else "light" if LIGHT_SELECTOR.search(p) else None for p in parts]
+        marked = [m for m in marks if m]
+        if marked and not any(PAGE_SELECTOR.match(parts[i]) for i, m in enumerate(marks) if not m):
+            ctx = marked[0]
+        elif marked:
+            ctx = "default"
+    return ctx
 
 
 def css_declarations(text):
     """(selector stack, property, value) for every declaration, following nesting."""
     text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
+    text = re.sub(r"(?<![:\w'\"/])//[^\n]*", " ", text)  # Sass/Less line comments (not the // in a URL)
+    text = re.sub(r"#\{([^{}]*)\}", r"\1", text)  # Sass interpolation: --x: #{$text} is $text
     stack, pos = [], 0
     for m in re.finditer(r"[{};]", text):
         chunk = text[pos:m.start()].strip()
@@ -336,7 +353,8 @@ def resolve(value, ctx, *tables):
 
 def read_css(text, source, finds):
     page_vars, decls = {}, []  # (context, name) -> value set page-wide; every colour declaration in order
-    in_file = file_context(source)
+    # a file named for a mode speaks for it, unless its own selectors already say which block is which
+    in_file = "default" if DARK_SELECTOR.search(text) or LIGHT_SELECTOR.search(text) else file_context(source)
     for stack, prop, value in css_declarations(text):
         ctx = context_of(stack)
         ctx = in_file if ctx == "default" else ctx
@@ -361,8 +379,8 @@ def read_css(text, source, finds):
                     decls.append((ctx, key, item.strip(), scope, None))
             else:
                 decls.append((ctx, prop, value, scope, None))
-        elif prop in ("background", "background-color", "color") and any(
-                re.search(r"(^|[\s,])(:root|html|body)\b", s) for s in stack):
+        elif prop in ("background", "background-color", "color") and stack and any(
+                PAGE_SELECTOR.match(re.sub(r":not\([^()]*\)", "", part).strip()) for part in stack[-1].split(",")):
             decls.append((ctx, prop, value, 2.0, "bg" if prop != "color" else "text"))
     finds.pending += [d + (source, page_vars) for d in decls]
 
@@ -413,6 +431,9 @@ def read_manifest(text, source, finds):
     except ValueError:
         return
     if isinstance(data, dict):
+        pair = (str(data.get("theme_color", "")).lower(), str(data.get("background_color", "")).lower())
+        if pair in STOCK_MANIFESTS:  # left as the project generator wrote it
+            return
         finds.add(parse_color(str(data.get("theme_color", ""))), "chrome", 3.0, "default", source)
         finds.add(parse_color(str(data.get("background_color", ""))), "bg", 1.0, "default", source)
 
@@ -424,14 +445,20 @@ def read_markup(text, source, finds, counts):
             finds.add(parse_color(content.group(1)), "chrome", 3.0, context_of([m.group()]), source)
     for style in re.findall(r"<style[^>]*>(.*?)</style>", text, re.S | re.I):
         read_css(style, source, finds)
-    for name, shade in TAILWIND_CLASS.findall(text):
-        if 400 <= int(shade) <= 800:
-            counts[TAILWIND_600[name]] = counts.get(TAILWIND_600[name], 0) + 0.4
+    tailwind_classes(text, counts)
+
+
+def tailwind_classes(text, counts):
+    """Count Tailwind palette classes (bg-indigo-600, in markup or @apply); dark: variants count less."""
+    for m in TAILWIND_CLASS.finditer(text):
+        if 400 <= int(m.group(2)) <= 800:
+            c = TAILWIND_600[m.group(1)]
+            counts[c] = counts.get(c, 0) + (0.15 if text[max(0, m.start() - 5):m.start()] == "dark:" else 0.4)
 
 
 def scan(root, files):
     """Collect colour finds from the UI files in `files` (paths relative to root)."""
-    finds, counts = Finds(), {}
+    finds, counts, weight_by_file = Finds(), {}, {}
 
     def text_of(rel):
         try:
@@ -453,6 +480,7 @@ def scan(root, files):
         if not text:
             continue
         name, ext = rel.split("/")[-1], os.path.splitext(rel)[1].lower()
+        before = sum(counts.values())
         if MANIFEST_FILE.match(name):
             read_manifest(text, rel, finds)
         elif THEME_FILE.match(name):
@@ -464,6 +492,7 @@ def scan(root, files):
                 finds.add(color, "accent", 1.5, "default", rel)
         elif ext in STYLE_EXTS:
             read_css(text, rel, finds)
+            tailwind_classes(text, counts)
         else:
             read_markup(text, rel, finds, counts)
         if ext in STYLE_EXTS | MARKUP_EXTS:  # colours written straight into styles and components
@@ -471,10 +500,15 @@ def scan(root, files):
                 if alpha_of(m.group()) >= 0.5 and not re.match(r"[\w-]", text[m.end():m.end() + 1] or " "):
                     c = to_hex(from_hex(m.group()))
                     counts[c] = counts.get(c, 0) + 0.5
+        if sum(counts.values()) > before:
+            weight_by_file[rel] = sum(counts.values()) - before
     finds.resolve_css()
     for color, n in counts.items():
         finds.add(color, "any", min(n, 3.0), "default", "")
-    return finds, sorted({item[4] for item in finds.items if item[4]})
+    sources = sorted({item[4] for item in finds.items if item[4]})
+    if not sources and counts:  # only repeated classes and hex values: name the files that use them most
+        sources = sorted(sorted(weight_by_file, key=lambda f: (-weight_by_file[f], f))[:5])
+    return finds, sources
 
 
 # --- building the theme ---------------------------------------------------------------
@@ -550,7 +584,7 @@ def build(finds):
     named = [c for c, r, *_ in finds.items if r in ("bg", "surface", "text", "accent", "chrome")]
     if not accent_list and len(named) < 2:
         return None
-    mode = mode or "dark"
+    mode = mode or "light"  # nothing says: most UIs are light, and one with only dark: variants is
     if not base_bg:
         contexts = [mode, "default"]
     brand = accent_list[0][0] if accent_list and accent_list[0][2] else None

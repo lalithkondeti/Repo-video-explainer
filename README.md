@@ -135,14 +135,16 @@ prints a warning and renders with captions only.
 - theme and token files: `tailwind.config.*`, MUI or Chakra themes, JSON design tokens,
   chart palettes,
 - `theme_color` in a web manifest or `<meta name="theme-color">`, and SVG logos,
-- Tailwind colour classes and hex colours repeated across styles and components.
+- Tailwind colour classes (in components, templates such as `.heex`, `.erb` or Jinja, and
+  `@apply` lines) and hex colours repeated across styles and components.
 
 Names decide each colour's job: background, card surface, text, muted text, or accent
 (`primary`, `brand`, `accent` lead; `success` and `danger` only fill out the palette).
 The video keeps the UI's light or dark look. Any colour that would be hard to read moves
 lighter or darker until it passes WCAG contrast: 7:1 for text and 4.5:1 for the rest.
-Template files, email templates, tests, examples and minified vendor CSS are ignored. To see what a repo
-gives:
+With nothing that says light or dark, the video is light. Email templates, tests, examples,
+vendored and minified CSS, code highlighter and icon-font styles, partner logos and the
+stock manifests of Vue CLI and Create React App are ignored. To see what a repo gives:
 
 ```bash
 python scripts/ui_theme.py path/to/repo
@@ -201,7 +203,7 @@ tests/                   pytest suite (run by CI with lint, type check and a rea
 ## Development
 
 ```bash
-python -m pytest                                        # 144 tests, Python 3.8 to 3.13
+python -m pytest                                        # 164 tests, Python 3.8 to 3.13
 ruff check --select E,F,W,B --line-length 160 scripts tests
 cd assets/remotion && npm ci && npm run typecheck       # TypeScript
 ```

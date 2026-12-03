@@ -230,6 +230,88 @@ def test_logo_svg_alone_is_enough(make_repo):
     assert_readable(theme)
 
 
+def test_sass_comments_interpolation_and_vendor_files(make_repo):
+    """djangoproject.com-style Sass: // comments, #{$x} interpolation, a dark-mode partial, a nested
+    code-highlight rule under :root, sponsor logos and vendored highlighter and icon CSS."""
+    scss = """
+// Brand colours -- see the style guide
+$green: #0c4b33; // darkest
+$green-light: #44b78b;
+$white: #fff;
+:root {
+  --body-bg: #{$white};
+  --body-fg: #{$green}; // text
+  --primary: #{$green-light};
+  .highlight { color: #ff00ff; background: #000000; }
+}
+body { background: var(--body-bg); color: var(--body-fg); }
+"""
+    dark = ":root { --body-bg: #0c1c14; --body-fg: #e6f2ec; }\n"
+    files = {"djangoproject/scss/_style.scss": scss, "djangoproject/scss/_dark-mode.scss": dark,
+             "djangoproject/static/css/pygments.css": ".hll { background-color: #ffffcc } .k { color: #aa22ff }",
+             "djangoproject/static/fontawesome/css/all.css": ".fa { color: #339af0 }",
+             "djangoproject/static/img/logos/logo-acme.svg": '<svg><path fill="#e4002b"/></svg>',
+             "djangoproject/static/img/logo-django.svg": '<svg><path fill="#092e20"/></svg>'}
+    theme, found = theme_of(make_repo, files)
+    assert not [s for s in found["sources"] if "pygments" in s or "fontawesome" in s or "acme" in s]
+    assert theme["mode"] == "light"  # the dark-mode partial is the variant
+    assert theme["background"][1] == "#ffffff"
+    assert ui_theme.contrast(theme["text"], "#0c4b33") < 1.2  # not the #ff00ff highlight rule
+    assert abs(hue(theme["accent"]) - hue("#44b78b")) < 3
+    assert_readable(theme)
+
+
+@pytest.mark.parametrize("name,own", [
+    ("logo.svg", True), ("logo-dark.svg", True), ("favicon.svg", True), ("logo-512x512.svg", True),
+    ("brand-mark.svg", True), ("logo-acme.svg", False), ("icon-search.svg", False), ("sponsor-logo.svg", False),
+])
+def test_own_logo_only(name, own):
+    assert bool(ui_theme.LOGO_FILE.match(name)) is own
+
+
+def test_stock_manifest_is_not_a_brand(make_repo):
+    """The Vue CLI and Create React App default manifests say nothing about the project."""
+    vue = '{"name": "app", "theme_color": "#4DBA87", "background_color": "#000000"}'
+    cra = '{"name": "React App", "theme_color": "#000000", "background_color": "#ffffff"}'
+    for manifest in (vue, cra):
+        assert theme_of(make_repo, {"public/manifest.json": manifest, "src/main.js": "x()\n"}) == (None, None)
+
+
+@pytest.mark.parametrize("selectors,ctx", [
+    ([":root"], "default"),
+    ([".dark"], "dark"),
+    (["html[data-theme='light']"], "light"),
+    ([":root, .light"], "default"),  # the page itself is listed too
+    ([":root:not(.dark)"], "default"),
+    (["@media (prefers-color-scheme: dark)", ":root:not(.light)"], "dark"),
+    ([".dark", ".card"], "dark"),
+])
+def test_context_of(selectors, ctx):
+    assert ui_theme.context_of(selectors) == ctx
+
+
+def test_page_colours_come_only_from_page_rules(make_repo):
+    css = "body { background: #fffdf7; color: #1f1a10; }\nbody .badge { background: #222222; color: #ffffff; }\n" \
+          ":root { --brand: #c2410c; }\n"
+    theme, _ = theme_of(make_repo, {"src/app.css": css})
+    assert theme["mode"] == "light" and theme["background"][1] == "#fffdf7"
+    assert theme["text"] == "#1f1a10"
+    assert_readable(theme)
+
+
+def test_tailwind_classes_in_templates_and_apply(make_repo):
+    """Phoenix/Rails-style: colours only as Tailwind classes, in .heex templates and @apply lines.
+    Nothing says light or dark, so the theme is light."""
+    heex = '<button class="bg-emerald-600 hover:bg-emerald-700 text-white">Save</button>\n' \
+           '<a class="text-emerald-600 dark:text-emerald-400">Docs</a>\n'
+    css = "@tailwind base;\n.btn-primary { @apply bg-emerald-600 text-white; }\n.danger { @apply text-red-600; }\n"
+    theme, found = theme_of(make_repo, {"lib/app_web/components/core_components.heex": heex, "assets/css/app.css": css})
+    assert "lib/app_web/components/core_components.heex" in found["sources"]
+    assert theme["mode"] == "light"
+    assert abs(hue(theme["accent"]) - hue("#059669")) < 4
+    assert_readable(theme)
+
+
 def test_camel_case_vars_and_component_overrides(make_repo):
     css = """:root, .dropdown {
   --primaryColor: #25272d; --primaryTxtColor: #fff; --accentColor: #1055c9;
