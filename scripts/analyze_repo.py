@@ -128,7 +128,10 @@ TEST_FILE_RE = re.compile(
     r"(^test_.*\.py$|.*_test\.py$|.*_test\.go$|.*\.(test|spec)\.[cm]?[jt]sx?$|.*Tests?\.(java|kt|cs)$|.*_spec\.rb$)")
 JS_EXTS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".vue", ".svelte"]
 
-PY_IMPORT = re.compile(r"^[ \t]*(?:from[ \t]+(\.*[\w.]*)[ \t]+import\b|import[ \t]+([\w.]+(?:[ \t]*,[ \t]*[\w.]+)*))", re.M)
+# Groups: 1 = "from" module, 2 = names after "import (" ... ")", 3 = names after a plain
+# "from ... import", 4 = modules of an "import a, b" statement.
+PY_IMPORT = re.compile(r"^[ \t]*(?:from[ \t]+(\.*[\w.]*)[ \t]+import[ \t]*(?:\(([\w\s,]*)\)|([\w \t,]*))"
+                       r"|import[ \t]+([\w.]+(?:[ \t]*,[ \t]*[\w.]+)*))", re.M)
 JS_IMPORT = re.compile(r"""(?:import|export)\s[^'";]*?\sfrom\s*['"]([^'"]+)['"]|\bimport\s*\(?\s*['"]([^'"]+)['"]|\brequire\s*\(\s*['"]([^'"]+)['"]""")
 GO_IMPORT_BLOCK = re.compile(r"^import\s*\(([^)]*)\)", re.M)
 GO_IMPORT_ONE = re.compile(r'^import\s+(?:[\w.]+\s+)?"([^"]+)"', re.M)
@@ -557,6 +560,13 @@ class Resolver:
                     return pdir + "/" if pdir else None
             return None
         if lang == "Python":
+            if ":" in spec:  # "from base import name": prefer the submodule base.name
+                base, name = spec.split(":", 1)
+                sub = base + name if base.endswith(".") else f"{base}.{name}"
+                hit = self.resolve(importer, lang, sub)
+                if hit and hit != "/" and (not base.startswith(".") or hit != self.resolve(importer, lang, base)):
+                    return hit
+                spec = base
             if spec.startswith("."):
                 dots = len(spec) - len(spec.lstrip("."))
                 base = d.split("/") if d else []
@@ -604,9 +614,12 @@ class Resolver:
 def extract_imports(lang, text):
     if lang == "Python":
         out = []
-        for frm, imp in PY_IMPORT.findall(text):
+        for frm, paren_names, names, imp in PY_IMPORT.findall(text):
             if frm:
-                out.append(frm)
+                # "from pkg import a, b": a and b may be submodules, so keep the names
+                # ("pkg:a"); resolve() tries pkg.a first and falls back to pkg.
+                listed = [n.split()[0] for n in (paren_names or names).split(",") if n.strip()]
+                out += [f"{frm}:{n}" for n in listed] or [frm]
             else:
                 out += [s.strip() for s in imp.split(",")]
         return out
