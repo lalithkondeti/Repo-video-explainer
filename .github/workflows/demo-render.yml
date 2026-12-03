@@ -1,0 +1,35 @@
+# Temporary: renders demo/storyboard.json and commits the video back to this branch.
+name: Demo render
+on:
+  push:
+    branches: [claude/project-thread-924iy1]
+    paths: [demo/storyboard.json]
+permissions:
+  contents: write
+jobs:
+  render:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Render (timed)
+        run: |
+          mkdir -p demo/out
+          start=$(date +%s)
+          python scripts/render.py demo/storyboard.json -o demo/out/hansa-explainer.mp4 --frames
+          end=$(date +%s)
+          echo "render_seconds=$((end - start))" | tee demo/out/timing.txt
+          ffprobe -v error -show_entries format=duration:stream=width,height -of default=nw=1 demo/out/hansa-explainer.mp4 | tee -a demo/out/timing.txt
+      - name: Commit the output
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f demo/out
+          git commit -m "Demo render output (temporary)"
+          git push
