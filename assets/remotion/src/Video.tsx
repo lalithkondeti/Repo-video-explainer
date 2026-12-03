@@ -1,11 +1,11 @@
 import React from "react";
 import { AbsoluteFill, Series } from "remotion";
 import { SectionFrame } from "./SectionFrame";
-import { colors, fonts, toFrames } from "./theme";
+import { background, colors, fonts, toFrames } from "./theme";
 import type { Storyboard } from "./types";
 
 export const Video: React.FC<Storyboard> = ({ repo, settings, sections }) => (
-  <AbsoluteFill style={{ backgroundColor: colors.bg, color: colors.text, fontFamily: fonts.sans }}>
+  <AbsoluteFill style={{ background, color: colors.text, fontFamily: fonts.sans }}>
     <Series>
       {sections.map((section, i) => (
         <Series.Sequence key={section.id} name={section.title} durationInFrames={toFrames(section.durationSeconds)}>

@@ -248,7 +248,8 @@ def main():
         json.dump(sb, f, ensure_ascii=False)
 
     log(f"rendering {len(sb['sections'])} sections -> {output}")
-    cmd = [npx(), "remotion", "render", "src/index.ts", "RepoExplainer", output, f"--props={props}"]
+    cmd = [npx(), "remotion", "render", "src/index.ts", "RepoExplainer", output, f"--props={props}",
+           "--image-format=png", "--color-space=bt709"]  # bt709 keeps colors bright in players
     if browser:
         cmd.append(f"--browser-executable={browser}")
     run(cmd, workdir)

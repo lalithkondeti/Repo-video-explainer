@@ -1,6 +1,6 @@
 import React from "react";
 import { interpolate, useCurrentFrame } from "remotion";
-import { appear, colors, fonts, panel } from "../theme";
+import { appear, colors, fonts, pick, tinted } from "../theme";
 import type { ArchEdge, ArchNode, Box, Section } from "../types";
 
 type Content = Extract<Section, { id: "architecture" }>["content"];
@@ -163,12 +163,12 @@ export const Architecture: React.FC<{ content: Content; box: Box; frames: number
           if (e.label) placed.push({ x: lx - lw / 2, y: ly - 18, w: lw, h: 36 });
           return (
             <g key={k} opacity={p > 0 ? 1 : 0}>
-              <path d={`M ${p1.x} ${p1.y} Q ${c.x} ${c.y} ${p2.x} ${p2.y}`} fill="none" stroke={colors.accent2} strokeWidth={4} strokeDasharray={length} strokeDashoffset={length * (1 - p)} />
-              <polygon points={head} fill={colors.accent2} opacity={p > 0.9 ? 1 : 0} />
+              <path d={`M ${p1.x} ${p1.y} Q ${c.x} ${c.y} ${p2.x} ${p2.y}`} fill="none" stroke={pick(a)} strokeWidth={5} strokeDasharray={length} strokeDashoffset={length * (1 - p)} />
+              <polygon points={head} fill={pick(a)} opacity={p > 0.9 ? 1 : 0} />
               {e.label ? (
                 <foreignObject x={lx - 150} y={ly - 20} width={300} height={40} opacity={p}>
                   <div style={{ display: "flex", justifyContent: "center" }}>
-                    <span style={{ fontSize: 22, lineHeight: "30px", color: colors.accent2, background: colors.bg, padding: "1px 12px", borderRadius: 8 }}>{e.label}</span>
+                    <span style={{ fontSize: 22, lineHeight: "30px", color: colors.text, fontWeight: 600, background: "rgba(10, 8, 40, 0.88)", border: `2px solid ${pick(a)}`, padding: "0 12px", borderRadius: 8 }}>{e.label}</span>
                   </div>
                 </foreignObject>
               ) : null}
@@ -184,7 +184,7 @@ export const Architecture: React.FC<{ content: Content; box: Box; frames: number
           <div
             key={n.id}
             style={{
-              ...panel,
+              ...tinted(pick(i)),
               position: "absolute",
               left: r.x,
               top: r.y,
@@ -197,15 +197,14 @@ export const Architecture: React.FC<{ content: Content; box: Box; frames: number
               textAlign: "center",
               padding: "8px 16px",
               boxSizing: "border-box",
-              borderColor: active ? colors.accent : colors.border,
-              boxShadow: active ? `0 0 36px ${colors.accent}55` : "none",
+              boxShadow: active ? `0 0 40px ${pick(i)}aa` : tinted(pick(i)).boxShadow,
               ...appear(frame, start),
             }}
           >
             <div style={{ fontSize: r.w < 260 ? 26 : 30, fontWeight: 800, lineHeight: 1.15 }}>{n.label}</div>
             {n.detail && r.h >= 110 ? <div style={{ fontSize: 21, color: colors.muted, marginTop: 6, lineHeight: 1.2 }}>{n.detail}</div> : null}
             {n.path ? (
-              <div style={{ fontFamily: fonts.mono, fontSize: 18, color: colors.accent2, marginTop: 6, whiteSpace: "nowrap" }}>{shortPath(n.path, Math.floor((r.w - 32) / 11))}</div>
+              <div style={{ fontFamily: fonts.mono, fontSize: 18, color: pick(i), marginTop: 6, whiteSpace: "nowrap" }}>{shortPath(n.path, Math.floor((r.w - 32) / 11))}</div>
             ) : null}
           </div>
         );

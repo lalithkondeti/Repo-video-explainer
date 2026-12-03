@@ -116,6 +116,7 @@ def test_full_run_with_frames(tmp_path, env):
     assert npm_calls == [["npm", "ci", "--omit=dev", "--no-audit", "--no-fund"]]
     render_call = next(c for c in calls(log) if c[:3] == ["npx", "remotion", "render"])
     assert not any(a.startswith("--browser-executable") for a in render_call)
+    assert "--color-space=bt709" in render_call and "--image-format=png" in render_call
 
 
 def test_dependencies_install_once(tmp_path, env):

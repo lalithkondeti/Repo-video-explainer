@@ -55,8 +55,10 @@ jobs:
         run: |
           duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 out/example.mp4)
           size=$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 out/example.mp4)
-          echo "duration=${duration}s size=${size}"
+          color=$(ffprobe -v error -select_streams v:0 -show_entries stream=color_primaries,color_transfer,color_space -of csv=p=0 out/example.mp4)
+          echo "duration=${duration}s size=${size} color=${color}"
           test "$size" = "1920,1080"
+          test "$color" = "bt709,bt709,bt709"  # untagged video looks washed out in many players
           python -c "import sys; d = float('$duration'); sys.exit(0 if abs(d - 90) < 1 else f'duration {d}s, expected 90s')"
           test "$(ls out/frames/*.png | wc -l)" -eq 9
       - uses: actions/upload-artifact@v6

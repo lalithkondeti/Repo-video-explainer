@@ -12,7 +12,7 @@ export const GetStarted: React.FC<{ content: Content; frames: number }> = ({ con
   const n = lines.length + (content.contribute ? 1 : 0);
   return (
     <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", height: "100%", gap: 36 }}>
-      <div style={{ ...panel, overflow: "hidden", ...appear(frame, 0) }}>
+      <div style={{ ...panel, background: "rgba(8, 6, 32, 0.78)", overflow: "hidden", ...appear(frame, 0) }}>
         <div style={{ display: "flex", gap: 12, padding: "16px 22px", borderBottom: `2px solid ${colors.border}` }}>
           {["#ff5f57", "#febc2e", "#28c840"].map((c) => (
             <div key={c} style={{ width: 18, height: 18, borderRadius: 9, background: c }} />
@@ -24,7 +24,7 @@ export const GetStarted: React.FC<{ content: Content; frames: number }> = ({ con
             const chars = Math.round(interpolate(frame, [start, start + 14], [0, line.text.length], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }));
             return (
               <div key={i} style={{ color: line.comment ? colors.muted : colors.text, whiteSpace: "pre", marginTop: line.comment && i > 0 ? 14 : 0, opacity: frame >= start ? 1 : 0 }}>
-                {line.comment ? null : <span style={{ color: colors.accent2 }}>$ </span>}
+                {line.comment ? null : <span style={{ color: "#4ef08a", fontWeight: 700 }}>$ </span>}
                 {line.text.slice(0, chars)}
               </div>
             );

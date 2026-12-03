@@ -40,9 +40,10 @@ export const Captions: React.FC<{ text: string; frames: number }> = ({ text, fra
           fontWeight: 600,
           textAlign: "center",
           color: "#ffffff",
-          background: "rgba(4, 7, 16, 0.86)",
+          background: "rgba(10, 8, 40, 0.82)",
+          border: "2px solid rgba(255, 255, 255, 0.14)",
           padding: "14px 30px",
-          borderRadius: 12,
+          borderRadius: 14,
         }}
       >
         {current}
