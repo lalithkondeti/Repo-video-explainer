@@ -59,7 +59,7 @@ jobs:
           test "$size" = "1920,1080"
           python -c "import sys; d = float('$duration'); sys.exit(0 if abs(d - 90) < 1 else f'duration {d}s, expected 90s')"
           test "$(ls out/frames/*.png | wc -l)" -eq 9
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v6
         with:
           name: example-video
           path: out/
