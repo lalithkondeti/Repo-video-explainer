@@ -1,0 +1,67 @@
+"""Tests for scripts/voiceover.py helpers that render.py's tests don't reach."""
+import hashlib
+import http.server
+import os
+import threading
+import wave
+
+import pytest
+from conftest import ROOT
+
+import voiceover
+
+
+def test_sentence_split_matches_the_captions():
+    captions = open(os.path.join(ROOT, "assets", "remotion", "src", "Captions.tsx"), encoding="utf-8").read()
+    assert "/" + voiceover.SPLIT.pattern + "/" in captions
+    assert voiceover.sentences("  Run it: then test.  Done!  ") == ["Run it:", "then test.", "Done!"]
+    assert voiceover.sentences("Serves localhost:3000 and v1.2 files.") == ["Serves localhost:3000 and v1.2 files."]
+
+
+def test_write_wav_joins_sentences_with_a_pause(tmp_path):
+    path = str(tmp_path / "a.wav")
+    seconds, times = voiceover.write_wav(path, [b"\x01\x00" * 24000, b"\x01\x00" * 12000 + b"\x01"])
+    assert seconds == 1.75 and times == [[0, 1], [1.25, 1.75]]
+    with wave.open(path) as w:
+        assert (w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()) == (1, 2, 24000, 42000)
+
+
+class FileHandler(http.server.BaseHTTPRequestHandler):
+    files = {}
+
+    def do_GET(self):
+        data = self.files.get(self.path.lstrip("/"))
+        self.send_response(200 if data is not None else 404)
+        self.end_headers()
+        self.wfile.write(data or b"")
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.fixture
+def model_server(monkeypatch):
+    FileHandler.files = {"model.onnx": b"model bytes", "voices.bin": b"voice bytes"}
+    server = http.server.HTTPServer(("127.0.0.1", 0), FileHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(voiceover, "KOKORO_URL", f"http://127.0.0.1:{server.server_port}/")
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.delenv("KOKORO_MODEL_DIR", raising=False)
+    yield FileHandler.files
+    server.shutdown()
+
+
+def test_model_is_downloaded_once_and_checked(tmp_path, monkeypatch, model_server):
+    monkeypatch.setattr(voiceover, "KOKORO_FILES", {n: hashlib.sha256(d).hexdigest() for n, d in model_server.items()})
+    folder = voiceover.kokoro_model(str(tmp_path))
+    assert folder == str(tmp_path / "tts" / "kokoro")
+    assert sorted(os.listdir(folder)) == ["model.onnx", "voices.bin"]
+    model_server.clear()  # a second call must not download again
+    assert voiceover.kokoro_model(str(tmp_path)) == folder
+
+
+def test_corrupt_download_is_rejected(tmp_path, monkeypatch, model_server):
+    monkeypatch.setattr(voiceover, "KOKORO_FILES", {"model.onnx": "0" * 64})
+    with pytest.raises(RuntimeError, match="failed its checksum"):
+        voiceover.kokoro_model(str(tmp_path))
+    assert os.listdir(tmp_path / "tts" / "kokoro") == []

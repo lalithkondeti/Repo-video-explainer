@@ -23,7 +23,7 @@
       "properties": {
         "targetSeconds": { "type": "number", "minimum": 30, "maximum": 180 },
         "captions": { "type": "boolean", "description": "Burn narration in as captions. Default true." },
-        "narration": { "type": "boolean", "description": "Add a TTS voiceover (needs OPENAI_API_KEY). Default false." }
+        "narration": { "type": "boolean", "description": "Add a spoken voiceover (render.py --tts: kokoro, free and local, by default; openai or elevenlabs with your own key). Default false." }
       }
     },
     "sections": {

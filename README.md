@@ -17,7 +17,9 @@ has the same sections, each opened by a title card:
 | 6 | Get Started | Install, run and test commands, and where to contribute | 10 s |
 
 The optional **Key Concepts** and **Highlights/Roadmap** sections can be added.
-Captions are on by default. A TTS voiceover is optional.
+Captions are on by default. A spoken voiceover is optional: free and local by default
+([Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), no API key), or OpenAI or ElevenLabs
+with your own key. Captions follow the voice sentence by sentence.
 
 ## Example
 
@@ -35,7 +37,9 @@ The picture above is the contact sheet `render.py --frames` writes for the visua
 - Python 3.8+ (standard library only; TOML manifests are parsed on 3.11+)
 - Node.js 18+ and npm
 - About 800 MB of disk space for Remotion and its headless Chrome (downloaded on first render)
-- Optional: `OPENAI_API_KEY` for the voiceover
+- For the free local voiceover: Python 3.10 to 3.13 (found on PATH) and about 350 MB for
+  the Kokoro model, downloaded on first use
+- Optional: `OPENAI_API_KEY` or `ELEVENLABS_API_KEY` to use one of those voices instead
 
 ## Install
 
@@ -88,15 +92,33 @@ python scripts/render.py out/storyboard.json --repo path/to/repo --frames
 - `--workdir`: Remotion work directory (default `~/.cache/repo-explainer-video`).
 - `--browser-executable`: use an installed Chrome or Chromium when your network blocks
   Remotion's own browser download (also read from `REMOTION_BROWSER_EXECUTABLE`).
+- `--tts kokoro|openai|elevenlabs` and `--voice NAME`: who speaks the narration.
 
 ### Narration
 
-Set `"narration": true` in the storyboard's `settings` and export `OPENAI_API_KEY`.
-`render.py` sends each section's narration text to the OpenAI speech API
-(`gpt-4o-mini-tts`, voice `alloy`; set `OPENAI_BASE_URL` to use a compatible endpoint),
-and lengthens any section whose audio doesn't fit. If the key is missing or a request
-fails, it prints a warning and renders with captions only. Narration text is sent to
-OpenAI only when you turn narration on and provide a key.
+Set `"narration": true` in the storyboard's `settings`. `scripts/voiceover.py` speaks each
+sentence, joins them with short pauses and records when each one starts, so the captions
+switch with the voice. Any section whose audio doesn't fit is lengthened.
+
+| `--tts` | Cost and privacy | Default `--voice` |
+|---|---|---|
+| `kokoro` (default) | Free, runs on your machine, no key, nothing leaves it | `af_heart` |
+| `openai` | Your `OPENAI_API_KEY`; text goes to OpenAI (`gpt-4o-mini-tts`) | `alloy` |
+| `elevenlabs` | Your `ELEVENLABS_API_KEY`; text goes to ElevenLabs | `21m00Tcm4TlvDq8ikWAM` |
+
+Kokoro-82M (Apache 2.0) runs through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx)
+(MIT). On first use, `voiceover.py` creates a private Python environment in the work
+directory and downloads the model, checking its SHA-256. Other English voices include
+`af_bella`, `am_michael`, `am_liam`, `bf_emma` and `bm_george` (`b` voices use British
+English). To hear one before rendering:
+
+```bash
+python scripts/voiceover.py --say "This is how the narration will sound." --voice am_michael -o sample.wav
+```
+
+To use a Python and model you already have, set `KOKORO_PYTHON` and `KOKORO_MODEL_DIR`.
+If the voiceover can't be made (no suitable Python, no key, a failed request), `render.py`
+prints a warning and renders with captions only.
 
 ## How it works
 
@@ -127,13 +149,15 @@ repo ──analyze_repo.py──▶ analysis.json ──Claude──▶ storyboa
 - **`assets/remotion/`** is the Remotion project: one React component per section in
   `src/sections/`, plus the title cards, progress bar and captions. The architecture
   diagram lays modules out by dependency depth and adds them one at a time.
+- **`scripts/voiceover.py`** speaks the narration with Kokoro, OpenAI or ElevenLabs and
+  times every sentence.
 - **`scripts/render.py`** copies the template into the work directory, installs npm
-  dependencies once, optionally creates the voiceover, renders the MP4, and reports the
-  measured duration.
+  dependencies once, optionally creates the voiceover, renders the MP4 (tagged BT.709 so
+  colors play back as designed), and reports the measured duration.
 
 ```
 SKILL.md                 instructions Claude follows
-scripts/                 analyze_repo.py, validate_storyboard.py, render.py
+scripts/                 analyze_repo.py, validate_storyboard.py, voiceover.py, render.py
 references/              storyboard schema and section-by-section guide
 assets/remotion/         the Remotion video template
 examples/                a storyboard, the video rendered from it, and its contact sheet
@@ -143,7 +167,7 @@ tests/                   pytest suite (run by CI with lint, type check and a rea
 ## Development
 
 ```bash
-python -m pytest                                        # 60+ tests, Python 3.8 to 3.13
+python -m pytest                                        # 75+ tests, Python 3.8 to 3.13
 ruff check --select E,F,W,B --line-length 160 scripts tests
 cd assets/remotion && npm ci && npm run typecheck       # TypeScript
 ```
@@ -163,8 +187,9 @@ storyboard with real Remotion and keeps the MP4 and contact sheet as a build art
   at 200,000 files. The analysis reports both.
 - Fonts come from the system (Inter or Segoe UI if installed), so a video can look slightly
   different on different machines.
-- The voiceover has been tested against a mock of the OpenAI speech endpoint, not the live
-  service.
+- The OpenAI and ElevenLabs voices have been tested against mocks of their speech
+  endpoints, not the live services. Kokoro has been tested for real.
+- Kokoro's voices are tuned for English; other languages are not supported here.
 
 ## License
 

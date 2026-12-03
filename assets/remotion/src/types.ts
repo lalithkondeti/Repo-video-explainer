@@ -1,5 +1,5 @@
-// Mirrors references/storyboard.schema.json. `audio` and `audioSeconds` are
-// added by scripts/render.py when a voiceover was generated.
+// Mirrors references/storyboard.schema.json. `audio`, `audioSeconds` and
+// `sentenceTimes` are added by scripts/render.py when a voiceover was made.
 
 type SectionOf<I extends string, C> = {
   id: I;
@@ -9,6 +9,8 @@ type SectionOf<I extends string, C> = {
   content: C;
   audio?: string;
   audioSeconds?: number;
+  /** Start and end of each spoken sentence, in seconds from the start of `audio`. */
+  sentenceTimes?: number[][];
 };
 
 export type ArchNode = { id: string; label: string; detail?: string; path?: string };

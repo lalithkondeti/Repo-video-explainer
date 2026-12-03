@@ -1,33 +1,46 @@
 import React from "react";
-import { useCurrentFrame } from "remotion";
+import { useCurrentFrame, useVideoConfig } from "remotion";
 
-/** Split narration into short caption lines (about 10 words each). */
-function chunk(text: string): string[] {
+/** Split a sentence into caption lines of at most 11 words. */
+function lines(sentence: string): string[] {
+  const words = sentence.split(/\s+/).filter(Boolean);
+  const size = Math.ceil(words.length / Math.max(1, Math.ceil(words.length / 11)));
   const out: string[] = [];
-  for (const sentence of text.trim().split(/(?<=[.!?;:])\s+/)) {
-    const words = sentence.split(/\s+/).filter(Boolean);
-    const parts = Math.ceil(words.length / 11);
-    const size = Math.ceil(words.length / Math.max(1, parts));
-    for (let i = 0; i < words.length; i += size) out.push(words.slice(i, i + size).join(" "));
-  }
+  for (let i = 0; i < words.length; i += size) out.push(words.slice(i, i + size).join(" "));
   return out;
 }
 
-/** Shows each caption line for a share of `frames` proportional to its word count. */
-export const Captions: React.FC<{ text: string; frames: number }> = ({ text, frames }) => {
+const wordCount = (s: string) => s.split(/\s+/).filter(Boolean).length;
+
+/**
+ * Shows the caption line being spoken. With `times` (start and end of each spoken
+ * sentence, in seconds, from scripts/voiceover.py) a sentence's lines share its own
+ * time; without them, lines share `frames` by word count.
+ */
+export const Captions: React.FC<{ text: string; frames: number; times?: number[][] }> = ({ text, frames, times }) => {
   const frame = useCurrentFrame();
-  const lines = chunk(text);
-  const counts = lines.map((l) => l.split(" ").length);
-  const total = counts.reduce((a, b) => a + b, 0);
+  const { fps } = useVideoConfig();
+  const sentences = text.trim().split(/(?<=[.!?;:])\s+/); // keep in sync with scripts/voiceover.py
+  const timed = times && times.length === sentences.length ? times : null;
+  const total = sentences.reduce((n, s) => n + wordCount(s), 0) || 1;
   let acc = 0;
   let current: string | null = null;
-  for (let i = 0; i < lines.length; i++) {
-    const end = ((acc + counts[i]) / total) * frames;
-    if (frame < end) {
-      current = lines[i];
-      break;
+  for (let k = 0; k < sentences.length && current === null; k++) {
+    const words = wordCount(sentences[k]);
+    const [from, to] = timed
+      ? [timed[k][0] * fps, (k + 1 < sentences.length ? timed[k + 1][0] : timed[k][1] + 0.3) * fps]
+      : [(acc / total) * frames, ((acc + words) / total) * frames];
+    acc += words;
+    if (frame >= to) continue;
+    const parts = lines(sentences[k]);
+    let done = 0;
+    for (const part of parts) {
+      done += wordCount(part);
+      if (frame < from + ((to - from) * done) / Math.max(1, words)) {
+        current = part;
+        break;
+      }
     }
-    acc += counts[i];
   }
   if (!current) return null;
   return (

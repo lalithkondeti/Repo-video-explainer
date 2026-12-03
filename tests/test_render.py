@@ -4,7 +4,7 @@ Remotion needs a headless Chrome, which is too heavy for unit tests. These tests
 fake `node`, `npm` and `npx` commands first on PATH: the fake `npx remotion render`
 writes a real (blank) MP4 of the right length with ffmpeg, so everything render.py
 does around Remotion runs for real: validation, work directory setup, the dependency
-cache, the props file, the voiceover fallback, duration checks and frame extraction.
+cache, the props file, the voiceover (with a fake Kokoro and a mock speech API), duration checks and frame extraction.
 The real render is checked by the GitHub Actions workflow.
 """
 import http.server
@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import wave
 
 import pytest
 from conftest import SCRIPTS, minimal_storyboard
@@ -68,7 +69,8 @@ def env(tmp_path):
         path.chmod(0o755)
     log = tmp_path / "calls.log"
     e = dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}", FAKE_LOG=str(log))
-    e.pop("OPENAI_API_KEY", None)
+    for key in ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "KOKORO_PYTHON", "KOKORO_MODEL_DIR"):
+        e.pop(key, None)
     e.pop("REMOTION_BROWSER_EXECUTABLE", None)
     return e, log, tmp_path / "work"
 
@@ -163,39 +165,119 @@ def test_old_node_is_rejected(tmp_path, env):
     assert r.returncode != 0 and "too old" in r.stderr
 
 
-def test_narration_without_key_falls_back_to_captions(tmp_path, env):
+FAKE_KOKORO = r'''
+"""Fake kokoro_onnx: FAKE_TTS_WORD_SECONDS of tone per word, every call logged."""
+import json, os
+
+class Kokoro:
+    def __init__(self, model, voices):
+        assert os.path.exists(model) and os.path.exists(voices)
+
+    def get_voices(self):
+        return ["af_heart", "bm_george"]
+
+    def create(self, text, voice, speed, lang):
+        with open(os.environ["FAKE_TTS_LOG"], "a") as f:
+            f.write(json.dumps([text, voice, lang]) + "\n")
+        seconds = float(os.environ.get("FAKE_TTS_WORD_SECONDS", "0.5")) * len(text.split())
+        return [0.2] * int(24000 * seconds), 24000
+'''
+
+
+def voiced_storyboard():
     sb = minimal_storyboard()
     sb["settings"]["narration"] = True
+    sb["sections"][0]["narration"] = "Demo is a tiny project. Tests use it."
+    return sb
+
+
+@pytest.fixture
+def kokoro(tmp_path, env):
+    """Point render.py at a fake Kokoro; returns the log of spoken sentences."""
+    fake = tmp_path / "fake-kokoro"
+    model = tmp_path / "model"
+    fake.mkdir()
+    model.mkdir()
+    (fake / "kokoro_onnx.py").write_text(FAKE_KOKORO)
+    for name in ("kokoro-v1.0.onnx", "voices-v1.0.bin"):
+        (model / name).write_text("")
+    log = tmp_path / "tts.log"
+    env[0].update(KOKORO_PYTHON=sys.executable, KOKORO_MODEL_DIR=str(model), PYTHONPATH=str(fake),
+                  FAKE_TTS_LOG=str(log))
+    return log
+
+
+def spoken(log):
+    return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+
+def test_kokoro_is_the_default_voice(tmp_path, env, kokoro):
+    sb = voiced_storyboard()
     r, out = render(tmp_path, env, sb)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "WARNING: narration is on but OPENAI_API_KEY is not set" in r.stdout
+    assert "voiceover: kokoro, voice af_heart, 3 sections" in r.stdout
+    assert spoken(kokoro)[:2] == [["Demo is a tiny project.", "af_heart", "en-us"], ["Tests use it.", "af_heart", "en-us"]]
+
+    props = json.loads((env[2] / "props.json").read_text())
+    first = props["sections"][0]
+    assert first["audio"] == "narration/01-overview.wav"
+    with wave.open(str(env[2] / "public" / first["audio"])) as w:
+        assert w.getframerate() == 24000 and w.getsampwidth() == 2
+        assert abs(w.getnframes() / 24000 - first["audioSeconds"]) < 0.01
+    # 5 words, a 0.25 s pause, then 3 words, at 0.5 s a word
+    assert first["sentenceTimes"] == [[0, 2.5], [2.75, 4.25]] and first["audioSeconds"] == 4.25
+    assert [len(s["sentenceTimes"]) for s in props["sections"]] == [2, 1, 1]
+    assert [s["durationSeconds"] for s in props["sections"]] == [10, 10, 10]
+    assert not (env[2] / "public" / "narration" / "jobs.json").exists()
+
+
+def test_long_voiceover_extends_its_section(tmp_path, env, kokoro):
+    env[0]["FAKE_TTS_WORD_SECONDS"] = "2"
+    r, out = render(tmp_path, env, voiced_storyboard())
+    assert r.returncode == 0, r.stdout + r.stderr
+    props = json.loads((env[2] / "props.json").read_text())
+    assert props["sections"][0]["audioSeconds"] == 16.25
+    assert props["sections"][0]["durationSeconds"] == 16.9
+    assert "overview voiceover is 16.2s; section extended from 10s to 16.9s" in r.stdout
+    assert abs(probe_seconds(out) - sum(s["durationSeconds"] for s in props["sections"])) < 0.2
+
+
+def test_british_voice_uses_british_english(tmp_path, env, kokoro):
+    r, _ = render(tmp_path, env, voiced_storyboard(), "--voice", "bm_george")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert {(v, lang) for _, v, lang in spoken(kokoro)} == {("bm_george", "en-gb")}
+
+
+def test_unknown_voice_falls_back_to_captions(tmp_path, env, kokoro):
+    r, _ = render(tmp_path, env, voiced_storyboard(), "--voice", "nobody")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "WARNING: voiceover failed (Kokoro failed: unknown Kokoro voice 'nobody'" in r.stdout
     props = json.loads((env[2] / "props.json").read_text())
     assert all("audio" not in s for s in props["sections"])
 
 
+def test_narration_off_makes_no_voiceover(tmp_path, env, kokoro):
+    r, _ = render(tmp_path, env)
+    assert r.returncode == 0 and "voiceover" not in r.stdout and spoken(kokoro) == []
+
+
 class SpeechHandler(http.server.BaseHTTPRequestHandler):
-    """Mock of POST /audio/speech: returns an MP3 whose length is set per test."""
-    mp3 = b""
+    """Mock of the OpenAI and ElevenLabs speech endpoints: 1 s of 24 kHz PCM per request."""
     requests = []
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        SpeechHandler.requests.append((self.path, self.headers["Authorization"], body))
+        SpeechHandler.requests.append((self.path, self.headers, body))
         self.send_response(200)
-        self.send_header("Content-Type", "audio/mpeg")
         self.end_headers()
-        self.wfile.write(SpeechHandler.mp3)
+        self.wfile.write(b"\x10\x00" * 24000)
 
     def log_message(self, *args):
         pass
 
 
 @pytest.fixture
-def speech_server(tmp_path):
-    mp3 = tmp_path / "voice.mp3"
-    subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=12",
-                    "-q:a", "9", str(mp3)], check=True)
-    SpeechHandler.mp3 = mp3.read_bytes()
+def speech_server():
     SpeechHandler.requests = []
     server = http.server.HTTPServer(("127.0.0.1", 0), SpeechHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -203,32 +285,42 @@ def speech_server(tmp_path):
     server.shutdown()
 
 
-def test_narration_with_mock_tts(tmp_path, env, speech_server):
-    sb = minimal_storyboard()
-    sb["settings"]["narration"] = True
+def test_openai_voice_with_own_key(tmp_path, env, speech_server):
     env[0].update(OPENAI_API_KEY="test-key", OPENAI_BASE_URL=speech_server, NO_PROXY="127.0.0.1")
-    r, out = render(tmp_path, env, sb)
+    r, _ = render(tmp_path, env, voiced_storyboard(), "--tts", "openai")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert len(SpeechHandler.requests) == 3
-    path, auth, body = SpeechHandler.requests[0]
-    assert path == "/v1/audio/speech" and auth == "Bearer test-key"
-    assert body["input"] == sb["sections"][0]["narration"]
-
+    assert len(SpeechHandler.requests) == 4  # one per sentence
+    path, headers, body = SpeechHandler.requests[0]
+    assert path == "/v1/audio/speech" and headers["Authorization"] == "Bearer test-key"
+    assert body == {"model": "gpt-4o-mini-tts", "voice": "alloy", "input": "Demo is a tiny project.", "response_format": "pcm"}
     props = json.loads((env[2] / "props.json").read_text())
-    for i, s in enumerate(props["sections"]):
-        assert s["audio"] == f"narration/{i + 1:02d}-{s['id']}.mp3"
-        assert (env[2] / "public" / s["audio"]).exists()
-        assert abs(s["audioSeconds"] - 12) < 0.2
-        assert s["durationSeconds"] >= 12.5  # 10 s sections were lengthened to fit the voice
-    assert "voiceover is 12.0s; section extended" in r.stdout
-    assert abs(probe_seconds(out) - sum(s["durationSeconds"] for s in props["sections"])) < 0.2
+    assert props["sections"][0]["sentenceTimes"] == [[0, 1], [1.25, 2.25]]
+
+
+def test_elevenlabs_voice_with_own_key(tmp_path, env, speech_server):
+    env[0].update(ELEVENLABS_API_KEY="el-key", ELEVENLABS_BASE_URL=speech_server, NO_PROXY="127.0.0.1")
+    r, _ = render(tmp_path, env, voiced_storyboard(), "--tts", "elevenlabs", "--voice", "abc123")
+    assert r.returncode == 0, r.stdout + r.stderr
+    path, headers, body = SpeechHandler.requests[0]
+    assert path == "/v1/text-to-speech/abc123?output_format=pcm_24000" and headers["xi-api-key"] == "el-key"
+    assert body == {"text": "Demo is a tiny project.", "model_id": "eleven_multilingual_v2"}
+    props = json.loads((env[2] / "props.json").read_text())
+    assert props["sections"][2]["audioSeconds"] == 1
+
+
+@pytest.mark.parametrize("tts,key", [("openai", "OPENAI_API_KEY"), ("elevenlabs", "ELEVENLABS_API_KEY")])
+def test_paid_voice_without_key_falls_back_to_captions(tmp_path, env, tts, key):
+    env[0].pop(key, None)
+    r, _ = render(tmp_path, env, voiced_storyboard(), "--tts", tts)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert f"WARNING: voiceover failed ({key} is not set); rendering with captions only." in r.stdout
+    props = json.loads((env[2] / "props.json").read_text())
+    assert all("audio" not in s for s in props["sections"])
 
 
 def test_tts_failure_falls_back_to_captions(tmp_path, env):
-    sb = minimal_storyboard()
-    sb["settings"]["narration"] = True
     env[0].update(OPENAI_API_KEY="test-key", OPENAI_BASE_URL="http://127.0.0.1:9/v1", NO_PROXY="127.0.0.1")
-    r, _ = render(tmp_path, env, sb)
+    r, _ = render(tmp_path, env, voiced_storyboard(), "--tts", "openai")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "WARNING: voiceover failed" in r.stdout
     props = json.loads((env[2] / "props.json").read_text())

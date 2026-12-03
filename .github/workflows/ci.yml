@@ -37,6 +37,29 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
 
+  voice:
+    name: Speak a sample with Kokoro (free local voice)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: First run (sets up Kokoro and downloads the model)
+        run: python scripts/voiceover.py --say "Hello. This is the repo explainer voice." -o out/first.wav
+      - name: Second run (reuses the cache) and a British voice
+        run: python scripts/voiceover.py --say "Cheers: one more sentence." --voice bm_george -o out/second.wav
+      - name: Check the audio
+        run: |
+          python - <<'PY'
+          import wave
+          for name in ("first", "second"):
+              with wave.open(f"out/{name}.wav") as w:
+                  seconds = w.getnframes() / w.getframerate()
+                  print(name, w.getframerate(), "Hz", round(seconds, 2), "s")
+                  assert w.getframerate() == 24000 and 1 < seconds < 8, seconds
+          PY
+
   render:
     name: Render the example video
     runs-on: ubuntu-latest

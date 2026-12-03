@@ -39,7 +39,7 @@ export const SectionFrame: React.FC<Props> = ({ section, index, sections, repo, 
       {frame < TITLE_FRAMES + 2 ? (
         <TitleCard title={section.title} index={index} count={sections.length} repoName={repo.name} />
       ) : null}
-      {captions ? <Captions text={section.narration} frames={captionFrames} /> : null}
+      {captions ? <Captions text={section.narration} frames={captionFrames} times={section.sentenceTimes} /> : null}
       {section.audio ? <Html5Audio src={staticFile(section.audio)} /> : null}
     </AbsoluteFill>
   );

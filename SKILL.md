@@ -1,6 +1,6 @@
 ---
 name: repo-explainer-video
-description: Turns a codebase into a 60-90 second MP4 explainer video so new engineers can understand a repo in about a minute. It analyzes the repo's structure (languages, manifests, entry points, module dependency graph, folder tree, README, run/test commands), writes a schema-validated storyboard, and renders Overview, Tech Stack, an animated Architecture diagram, How It Works, Project Structure and Get Started sections with Remotion. Captions are on; voiceover is optional. Works on any language. Use when the user asks to "make a video explaining this repo", for a "repo walkthrough video", an "onboarding video for this codebase", a codebase overview or explainer video, or to explain a project's architecture as a video.
+description: Turns a codebase into a 60-90 second MP4 explainer video so new engineers can understand a repo in about a minute. It analyzes the repo's structure (languages, manifests, entry points, module dependency graph, folder tree, README, run/test commands), writes a schema-validated storyboard, and renders Overview, Tech Stack, an animated Architecture diagram, How It Works, Project Structure and Get Started sections with Remotion. Adds captions and a free local voiceover (Kokoro), or OpenAI or ElevenLabs voices with the user's own key. Works on any language. Use when the user asks to "make a video explaining this repo", for a "repo walkthrough video", an "onboarding video for this codebase", a codebase overview or explainer video, or to explain a project's architecture as a video.
 license: MIT
 compatibility: Needs Python 3.8+ and Node.js 18+. The first render downloads Remotion and a headless Chrome (about 800 MB).
 ---
@@ -25,8 +25,11 @@ so ask:
   Architecture, How It Works, Project Structure, Get Started. Optional extras:
   Key Concepts and Highlights/Roadmap.
 - **Target length:** default 80 s (60–90 s recommended; 30–180 s allowed).
-- **Narration (TTS voiceover):** default off. It needs `OPENAI_API_KEY`. Without the
-  key, the render continues with captions only.
+- **Voiceover:** default on, spoken by Kokoro: free, local and no API key, but the first
+  use downloads about 350 MB and needs Python 3.10–3.13. Mention that download when you
+  ask. Other choices: no voice (captions only), or OpenAI or ElevenLabs if the user has
+  their own `OPENAI_API_KEY` or `ELEVENLABS_API_KEY` set; never use a paid voice unless
+  the user picks it.
 
 If the user says to just go ahead, or there's no one to ask, use the defaults. Captions
 are always on unless the user asks for none (`"captions": false`).
@@ -78,7 +81,7 @@ how to set durations). The skeleton:
 {
   "version": 1,
   "repo": { "name": "...", "tagline": "..." },
-  "settings": { "targetSeconds": 80, "captions": true, "narration": false },
+  "settings": { "targetSeconds": 80, "captions": true, "narration": true },
   "sections": [
     { "id": "overview", "title": "Overview", "durationSeconds": 10,
       "narration": "...", "content": { "summary": "...", "problem": "...", "audience": "..." } }
@@ -106,9 +109,13 @@ every path shown in the video exists.
 python scripts/render.py out/storyboard.json --repo <repo> --frames
 ```
 
+For a paid voice the user chose, add `--tts openai` or `--tts elevenlabs`; `--voice NAME`
+picks a voice (Kokoro default `af_heart`; see the README for others).
+
 This writes `out/<name>-explainer.mp4` and one still per section in `out/frames/`.
-The first run installs Remotion and downloads a headless Chrome (about 800 MB in total,
-cached in `~/.cache/repo-explainer-video`; `--workdir DIR` moves the cache). Rendering a 60–90 s video then takes several minutes
+The first run installs Remotion and downloads a headless Chrome (about 800 MB in total),
+plus the Kokoro voice (about 350 MB) when narration is on, all cached in
+`~/.cache/repo-explainer-video` (`--workdir DIR` moves the cache). Rendering a 60–90 s video then takes several minutes
 (about 4–7 minutes on a typical laptop), so run it in the background if your
 environment times out long commands. A `WARNING:` line about the voiceover means the
 video was rendered with captions only. Pass that on to the user.
@@ -135,7 +142,7 @@ with `--browser-executable <path to an installed Chrome or Chromium>`.
 Tell the user:
 - the MP4 path and its duration,
 - the sections included,
-- whether narration was used or fell back to captions,
+- whether the voiceover was used (and which voice) or fell back to captions,
 - any analysis warnings that limited accuracy.
 
 Suggest adding `out/` to `.gitignore`.

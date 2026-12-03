@@ -3,7 +3,7 @@
 
 Usage:
     python render.py out/storyboard.json [-o out/NAME-explainer.mp4] [--repo PATH] [--frames]
-                     [--browser-executable PATH]
+                     [--tts kokoro|openai|elevenlabs] [--voice NAME] [--browser-executable PATH]
 
 Steps: validate the storyboard, copy assets/remotion into a cached work
 directory (npm dependencies are installed once), optionally synthesise a
@@ -13,9 +13,10 @@ Chrome for Remotion; if your network blocks that download, pass
 --browser-executable (or set REMOTION_BROWSER_EXECUTABLE) to use a Chrome or
 Chromium that is already installed.
 
-Narration (settings.narration = true) uses the OpenAI speech API and needs
-OPENAI_API_KEY. Without a key, or if a request fails, the video is rendered
-with captions only and a warning is printed.
+Narration (settings.narration = true) is spoken by scripts/voiceover.py: Kokoro
+by default (free, local, no key), or OpenAI / ElevenLabs with your own key. If
+the voiceover can't be made, the video is rendered with captions only and a
+warning is printed.
 """
 import argparse
 import copy
@@ -28,18 +29,16 @@ import shutil
 import struct
 import subprocess
 import sys
-import urllib.request
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from validate_storyboard import validate  # noqa: E402
+from voiceover import DEFAULT_VOICE, make_voiceover  # noqa: E402
 
 TEMPLATE = os.path.join(HERE, "..", "assets", "remotion")
 DEFAULT_WORKDIR = os.path.join(os.path.expanduser("~"), ".cache", "repo-explainer-video")
 TITLE_SECONDS = 1.5  # keep in sync with TITLE_FRAMES in assets/remotion/src/theme.ts
-TTS_MODEL = "gpt-4o-mini-tts"
-TTS_VOICE = "alloy"
 
 
 def log(msg):
@@ -114,44 +113,28 @@ def media_seconds(path, workdir):
     return float(out.strip().splitlines()[-1])
 
 
-def synthesize(text, path, key):
-    base = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
-    body = json.dumps({"model": TTS_MODEL, "voice": TTS_VOICE, "input": text, "response_format": "mp3"}).encode()
-    req = urllib.request.Request(base + "/audio/speech", data=body, method="POST",
-                                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=120) as resp:
-        data = resp.read()
-    if not data:
-        raise RuntimeError("empty audio response")
-    with open(path, "wb") as f:
-        f.write(data)
-
-
-def add_narration(sb, workdir):
-    """Return a copy of sb with audio fields, or sb unchanged if narration is unavailable."""
-    key = os.environ.get("OPENAI_API_KEY")
-    if not key:
-        log("WARNING: narration is on but OPENAI_API_KEY is not set; rendering with captions only.")
-        return sb
+def add_narration(sb, workdir, tts, voice):
+    """Return a copy of sb with a voiceover per section, or sb unchanged if it can't be made."""
     voiced = copy.deepcopy(sb)
+    sections = voiced["sections"]
+    rels = [f"narration/{i + 1:02d}-{s['id']}.wav" for i, s in enumerate(sections)]
+    log(f"voiceover: {tts}, voice {voice or DEFAULT_VOICE[tts]}, {len(sections)} sections")
     try:
-        for i, s in enumerate(voiced["sections"]):
-            rel = f"narration/{i + 1:02d}-{s['id']}.mp3"
-            path = os.path.join(workdir, "public", rel)
-            log(f"voiceover {i + 1}/{len(voiced['sections'])}: {s['id']}")
-            synthesize(s["narration"], path, key)
-            seconds = media_seconds(path, workdir)
-            s["audio"], s["audioSeconds"] = rel, round(seconds, 2)
-            if seconds + 0.5 > s["durationSeconds"]:
-                longer = math.ceil((seconds + 0.6) * 10) / 10
-                log(f"WARNING: {s['id']} voiceover is {seconds:.1f}s; section extended "
-                    f"from {s['durationSeconds']}s to {longer}s")
-                s["durationSeconds"] = longer
+        results = make_voiceover([s["narration"] for s in sections],
+                                 [os.path.join(workdir, "public", r) for r in rels], tts, voice, workdir)
     except Exception as e:  # any TTS failure falls back to captions only
-        log(f"WARNING: voiceover failed ({e.__class__.__name__}: {e}); rendering with captions only.")
+        log(f"WARNING: voiceover failed ({e}); rendering with captions only.")
         shutil.rmtree(os.path.join(workdir, "public", "narration"), ignore_errors=True)
         os.makedirs(os.path.join(workdir, "public", "narration"))
         return sb
+    for i, s in enumerate(sections):
+        seconds = results[i]["seconds"]
+        s["audio"], s["audioSeconds"], s["sentenceTimes"] = rels[i], seconds, results[i]["times"]
+        if seconds + 0.5 > s["durationSeconds"]:
+            longer = math.ceil((seconds + 0.6) * 10) / 10
+            log(f"WARNING: {s['id']} voiceover is {seconds:.1f}s; section extended "
+                f"from {s['durationSeconds']}s to {longer}s")
+            s["durationSeconds"] = longer
     return voiced
 
 
@@ -214,6 +197,9 @@ def main():
     ap.add_argument("--repo", help="repo root, to check that every path shown exists")
     ap.add_argument("--frames", action="store_true", help="also save one PNG per section next to the MP4")
     ap.add_argument("--workdir", default=DEFAULT_WORKDIR, help=f"render work directory (default: {DEFAULT_WORKDIR})")
+    ap.add_argument("--tts", choices=sorted(DEFAULT_VOICE), default="kokoro",
+                    help="voice provider when settings.narration is on (default: kokoro, free and local)")
+    ap.add_argument("--voice", help="voice for --tts (default: %s)" % ", ".join(f"{k} {v}" for k, v in DEFAULT_VOICE.items()))
     ap.add_argument("--browser-executable", default=os.environ.get("REMOTION_BROWSER_EXECUTABLE"),
                     help="use this Chrome/Chromium instead of downloading one "
                          "(default: $REMOTION_BROWSER_EXECUTABLE)")
@@ -242,7 +228,7 @@ def main():
     check_node()
     prepare_workdir(workdir)
     if sb["settings"].get("narration"):
-        sb = add_narration(sb, workdir)
+        sb = add_narration(sb, workdir, args.tts, args.voice)
     props = os.path.join(workdir, "props.json")
     with open(props, "w", encoding="utf-8") as f:
         json.dump(sb, f, ensure_ascii=False)
