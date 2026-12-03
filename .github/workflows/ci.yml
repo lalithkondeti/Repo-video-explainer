@@ -48,7 +48,7 @@ jobs:
       - name: First run (sets up Kokoro and downloads the model)
         run: python scripts/voiceover.py --say "Hello. This is the repo explainer voice." -o out/first.wav
       - name: Second run (reuses the cache) and a British voice
-        run: python scripts/voiceover.py --say "Cheers: one more sentence." --voice bm_george -o out/second.wav
+        run: python scripts/voiceover.py --say "Cheers, and one more sentence." --voice bm_george -o out/second.wav
       - name: Check the audio
         run: |
           python - <<'PY'
