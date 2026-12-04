@@ -1,0 +1,8 @@
+render_seconds=143
+video_seconds=90.000000
+total 6964
+drwxr-xr-x  3 runner runner    4096 Dec  4 09:10 .
+drwxr-xr-x 11 runner runner    4096 Dec  4 09:07 ..
+-rw-r--r--  1 runner runner 7113250 Dec  4 09:09 fastapi-quick.mp4
+drwxr-xr-x  2 runner runner    4096 Dec  4 09:10 frames
+-rw-r--r--  1 runner runner      43 Dec  4 09:10 timing.txt

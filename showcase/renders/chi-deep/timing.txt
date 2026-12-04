@@ -1,0 +1,8 @@
+render_seconds=396
+video_seconds=328.000000
+total 21552
+drwxr-xr-x  3 runner runner     4096 Dec  4 09:14 .
+drwxr-xr-x 11 runner runner     4096 Dec  4 09:07 ..
+-rw-r--r--  1 runner runner 22051203 Dec  4 09:13 chi-deep.mp4
+drwxr-xr-x  2 runner runner     4096 Dec  4 09:14 frames
+-rw-r--r--  1 runner runner       44 Dec  4 09:14 timing.txt
