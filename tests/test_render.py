@@ -269,7 +269,9 @@ def test_kokoro_is_the_default_voice(tmp_path, env, kokoro):
     # 5 words, a 0.25 s pause, then 3 words, at 0.5 s a word
     assert first["sentenceTimes"] == [[0, 2.5], [2.75, 4.25]] and first["audioSeconds"] == 4.25
     assert [len(s["sentenceTimes"]) for s in props["sections"]] == [2, 1, 1]
-    assert [s["durationSeconds"] for s in props["sections"]] == [10, 10, 10]
+    # no dead air: each section ends 1.5 s after its voice (4 s at least)
+    assert [s["durationSeconds"] for s in props["sections"]] == [5.8, 4.5, 4.5]
+    assert "overview voiceover is 4.2s; section shortened from 10s to 5.8s" in r.stdout
 
 
 def test_long_voiceover_extends_its_section(tmp_path, env, kokoro):

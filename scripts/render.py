@@ -45,6 +45,9 @@ DEFAULT_WORKDIR = os.path.join(os.path.expanduser("~"), ".cache", "repo-explaine
 TITLE_SECONDS = 1.5  # keep in sync with TITLE_FRAMES in assets/remotion/src/theme.ts
 CONTENT_START = 1.3  # content fades in 6 frames before the title card ends (SectionFrame.tsx)
 FPS = 30
+TAIL = 1.5  # seconds a voiced section stays on screen after its last sentence
+MAX_SILENCE = 3  # a voiced section with more silence than this at its end is shortened
+MIN_SECTION = 4
 SPLIT = re.compile(r"(?<=[.!?;:])\s+")  # keep in sync with assets/remotion/src/timing.ts
 # Sections that show one item at a time, in step with the narration.
 PACED = ("how-it-works", "design-choices")
@@ -154,6 +157,12 @@ def add_narration(sb, workdir, tts, voice):
             log(f"WARNING: {s['id']} voiceover is {seconds:.1f}s; section extended "
                 f"from {s['durationSeconds']}s to {longer}s")
             s["durationSeconds"] = longer
+        elif s["durationSeconds"] > seconds + MAX_SILENCE:
+            # No dead air: the section ends a moment after its last sentence.
+            shorter = max(MIN_SECTION, math.ceil((seconds + TAIL) * 10) / 10)
+            log(f"{s['id']} voiceover is {seconds:.1f}s; section shortened "
+                f"from {s['durationSeconds']}s to {shorter}s")
+            s["durationSeconds"] = shorter
     return voiced
 
 

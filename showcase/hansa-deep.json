@@ -2,7 +2,7 @@
   "version": 1,
   "repo": {"name": "Hansa", "tagline": "Vendor ordering, admin approval and demand forecasts in one app"},
   "settings": {
-    "targetSeconds": 435,
+    "targetSeconds": 380,
     "mode": "deep",
     "captions": true,
     "narration": true,
@@ -22,8 +22,8 @@
     {
       "id": "overview",
       "title": "Overview",
-      "durationSeconds": 24,
-      "narration": "Hansa is a vendor management platform. Shops order stock from one supplier's catalog, an admin approves each order, and invoices are made automatically. Forecasts tell both sides what to reorder next month. Over the next seven minutes we'll trace three flows through the real code, and see why it's built this way.",
+      "durationSeconds": 23,
+      "narration": "Hansa is a vendor management platform. Shops order stock from one supplier's catalog, an admin approves each order, and invoices are made automatically. Forecasts tell both sides what to reorder next month. In this tour we'll trace three flows through the real code, look at the data, and see why it's built this way.",
       "content": {
         "summary": "A B2B ordering platform: vendors order from a live catalog, an admin approves, and forecasts guide restocking.",
         "problem": "Orders, approvals, invoices and stock planning usually live in spreadsheets and email.",
@@ -39,7 +39,7 @@
     {
       "id": "tech-stack",
       "title": "Tech Stack",
-      "durationSeconds": 20,
+      "durationSeconds": 22,
       "narration": "The frontend is Next.js 16 with React 19, TypeScript and Tailwind. The backend is FastAPI, with SQLAlchemy for the database and Pydantic for validation. Data lives in PostgreSQL under Docker, or SQLite on a laptop, with Redis as a cache. Prophet and XGBoost make the forecasts, and ReportLab draws the PDF invoices.",
       "content": {
         "groups": [
@@ -53,7 +53,7 @@
     {
       "id": "architecture",
       "title": "Architecture",
-      "durationSeconds": 40,
+      "durationSeconds": 37,
       "narration": "Everything starts in the Next.js app, which holds an admin console and a vendor portal. It calls nine FastAPI routers over REST, sending a JWT with each request. The routers read and write five tables through SQLAlchemy. When an order changes, they broadcast it through a WebSocket hub, and every open browser shows a toast. Login codes and welcome messages go out by email. The forecasting service trains on a sales dataset of fifty-seven thousand rows. Its results are cached in Redis for an hour, and saved to disk as well.",
       "content": {
         "nodes": [
@@ -100,7 +100,7 @@
     {
       "id": "data-model",
       "title": "Data Model",
-      "durationSeconds": 36,
+      "durationSeconds": 29,
       "narration": "Five tables hold the data, all defined in database.py. UserProfile covers admins and vendors alike, keyed by username, with a role column. Orders, feedback and loyalty points name their vendor by username, as a plain string. There are no foreign keys, so the database itself won't catch a misspelled vendor. Each order keeps its line items in one JSON text column. Approving a vendor application creates a new UserProfile.",
       "content": {
         "entities": [
@@ -172,8 +172,8 @@
     {
       "id": "key-concepts",
       "title": "Key Concepts",
-      "durationSeconds": 28,
-      "narration": "Five ideas make the rest easy to follow. Login needs a password and an emailed code. Every endpoint is guarded by a role check. Prices come only from the server's catalog. Orders keep a snapshot of their items. And forecasts are saved per vendor and dataset.",
+      "durationSeconds": 36,
+      "narration": "Five ideas make the rest easy to follow. Login needs a password and an emailed code. So a stolen password alone can't open an account. Every endpoint is guarded by a role check. The role comes from the database, not from the browser. Prices come only from the server's catalog. Whatever price the browser sends is ignored. Orders keep a snapshot of their items. So past orders don't change when prices do. And forecasts are saved per vendor and dataset. A restart loads them instead of training again.",
       "content": {
         "concepts": [
           {
@@ -202,7 +202,7 @@
     {
       "id": "how-it-works",
       "title": "Placing an Order",
-      "durationSeconds": 62,
+      "durationSeconds": 45,
       "narration": "A vendor builds a cart on the Place Order page, and one call sends it to the orders API. The server looks up every price in its own catalog, and throws away the prices the browser sent. It saves the priced items as one JSON snapshot, on a new order marked pending and unpaid. After the response goes out, background tasks broadcast the new order and clear stale caches. Every open browser receives the event over the WebSocket and shows a toast. The admin can approve every item or only some, and the server prices the approved items again. Finally it draws a PDF invoice, and if that fails, the approval still stands.",
       "content": {
         "flow": "Placing and approving an order",
@@ -255,7 +255,7 @@
     {
       "id": "how-it-works",
       "title": "Logging In",
-      "durationSeconds": 48,
+      "durationSeconds": 36,
       "narration": "The login page sends the username and password, then switches to a box for a one-time code. The server allows five attempts a minute, and checks the password against its bcrypt hash. It makes a six-digit code, keeps it in memory for five minutes, and emails it. The code is checked for expiry and match, then deleted, so it works only once. Next the server signs a JWT carrying the username and role. Each protected route decodes the token, loads the user, and checks their role from the database.",
       "content": {
         "flow": "Logging in with an emailed code",
@@ -302,7 +302,7 @@
     {
       "id": "how-it-works",
       "title": "Forecasting Demand",
-      "durationSeconds": 52,
+      "durationSeconds": 37,
       "narration": "A vendor asks for a forecast, and Redis answers if the same request ran in the last hour. Otherwise the service looks for a saved result for this vendor and this exact dataset. With nothing saved, it sums monthly sales per brand, and skips brands with under three months. Prophet fits the monthly sales with yearly seasonality, and predicts next month. XGBoost uses lags, a rolling mean and the month to estimate whether sales will beat the average. The reorder amount is next month's forecast minus the stock that's left.",
       "content": {
         "flow": "Forecasting a vendor's demand",
@@ -349,8 +349,8 @@
     {
       "id": "design-choices",
       "title": "Design Choices",
-      "durationSeconds": 55,
-      "narration": "Prices live only on the server, so a tampered request can't name its own price. Line items are a JSON snapshot on the order, so history doesn't move when prices do. Side effects run as background tasks, so the vendor gets an answer first. Live events go through one in-process WebSocket hub, which is simple but runs on one server only. Forecasts come from a fixed dataset and are saved per dataset hash, so the slow training runs once.",
+      "durationSeconds": 54,
+      "narration": "Prices live only on the server, so a tampered request can't name its own price. The cost is that changing a price means editing config.py and redeploying. Line items are a JSON snapshot on the order, so history doesn't move when prices do. But approval prices them again at today's prices, and SQL can't look inside them. Side effects run as background tasks, so the vendor gets an answer first. If one of those tasks fails, nothing tries it again. Live events go through one in-process WebSocket hub, with no extra service to run. It works on one server only, and every browser receives every event. Forecasts come from a fixed dataset and are saved per dataset hash, so the slow training runs once. The catch is that new orders never change a forecast.",
       "content": {
         "choices": [
           {
@@ -384,7 +384,7 @@
     {
       "id": "structure",
       "title": "Project Structure",
-      "durationSeconds": 26,
+      "durationSeconds": 22,
       "narration": "The backend is a FastAPI app started from main.py. Each area of the API has its own router file. Services hold forecasting, caching, email and the PDF generators. Tables are in database.py, and request shapes in models.py. The frontend splits into admin and vendor page folders that share one API helper.",
       "content": {
         "entries": [
@@ -404,7 +404,7 @@
     {
       "id": "get-started",
       "title": "Get Started",
-      "durationSeconds": 16,
+      "durationSeconds": 14,
       "narration": "Copy the example env file and run docker-compose up. The app opens on port 3000, and the API docs on port 8000. Run pytest in backend and npm test in frontend.",
       "content": {
         "install": ["cp .env.example .env"],
@@ -416,7 +416,7 @@
     {
       "id": "changes",
       "title": "Where to Start",
-      "durationSeconds": 30,
+      "durationSeconds": 25,
       "narration": "To add a product or change a price, edit PRICE_MAPPING in config.py. A new endpoint goes in a router file, registered in main.py. A new column goes in database.py, with an Alembic migration beside it. A new vendor page is a folder under app/vendor that calls lib/api.ts. Notification text lives in WebSocketProvider, and the events are sent from the routers.",
       "content": {
         "items": [

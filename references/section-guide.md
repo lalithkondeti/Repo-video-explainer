@@ -26,8 +26,9 @@ enforces them.
   couldn't get from reading the folder names.
 - **One sentence per item.** In how-it-works, design-choices and changes, the picture
   moves to the next step, choice or item each time the narration starts a new sentence.
-  So write exactly one narration sentence per item, in the same order. A sentence ends
-  at `.`, `!`, `?`, `;` or `:` followed by a space.
+  So write exactly one narration sentence per item, in the same order, or the same number
+  for every item (two per design choice works well: why, then the trade-off). A sentence
+  ends at `.`, `!`, `?`, `;` or `:` followed by a space.
 - **Whole sentences make the captions.** Each caption is one narration sentence, so keep
   every sentence to 24 words and 150 characters at most.
 - **Narration is spoken (or captioned) prose; on-screen text is short fragments.**
@@ -35,9 +36,10 @@ enforces them.
 - **Narration pace:** at most 2.8 words per second of `durationSeconds`
   (10 s = 28 words, 20 s = 56 words). A word is anything between spaces, so `net/http`
   and `404` each count as one.
-  With `settings.narration` on, aim for about 2.3 words per second (10 s = 23 words):
-  speech is slower than reading (Kokoro speaks about 2.5 words a second, pauses included), and `render.py` lengthens any section whose voiceover
-  doesn't fit, which pushes the video past its target.
+  With `settings.narration` on, give each section about `words / 2.6 + 1.5` seconds
+  (23 words = 10 s): Kokoro speaks about 2.6 words a second, pauses included. `render.py`
+  lengthens a section whose voiceover doesn't fit and shortens one that would end in more
+  than 3 s of silence, so the real length follows the narration; write enough of it.
 - Each section opens with a 1.5 s title card, so content gets `durationSeconds - 1.5` s.
 - Titles: use `Overview`, `Tech Stack`, `Architecture`, `Data Model`, `Key Concepts`,
   `How It Works` (in a deep video, name the flow: `How an Order Is Placed`),

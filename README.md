@@ -122,7 +122,8 @@ python scripts/render.py out/storyboard.json --repo path/to/repo --frames
 
 Set `"narration": true` in the storyboard's `settings`. `scripts/voiceover.py` speaks each
 sentence, joins them with short pauses and records when each one starts, so the captions
-switch with the voice. Any section whose audio doesn't fit is lengthened.
+switch with the voice. A section whose audio doesn't fit is lengthened, and one that
+would sit silent for more than 3 seconds after its last sentence is shortened.
 
 | `--tts` | Cost and privacy | Default `--voice` |
 |---|---|---|

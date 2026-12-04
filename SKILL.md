@@ -110,11 +110,14 @@ Section ids, in order: `overview`, `tech-stack`, `architecture`, `data-model`,
 `design-choices`, `structure`, `highlights`, `get-started`, `changes`. Include only the
 sections the user chose. Durations must add up to within 10% of `targetSeconds`.
 Narration is at most 2.8 words per second of its section, and every sentence is at most
-24 words, because each caption shows one whole sentence.
+24 words, because each caption shows one whole sentence. A voice says about 2.6 words a
+second with its pauses, so give a voiced section about words / 2.6 + 1.5 seconds; the
+render shortens a section that would end in more than 3 seconds of silence.
 
 Write narration that explains: what each part does and why it is built that way. In
 How It Works, Design Choices and Where to Start, the picture moves on with each narration
-sentence, so write one sentence per step, choice or item. Give How It Works steps a
+sentence, so write one sentence per step, choice or item (or the same number for each,
+such as two per design choice: why, then its trade-off). Give How It Works steps a
 `code` range so the real lines appear on screen.
 
 ## 5. Validate (repeat until OK)
@@ -152,7 +155,7 @@ with `--browser-executable <path to an installed Chrome or Chromium>`.
 ## 7. Verify before you report
 
 - The `done:` line gives the measured MP4 duration. It should be within 10% of the
-  target (a deep video with narration can run a little over). (Narration can lengthen sections; the warnings say by how much.)
+  target. Narration can lengthen or shorten sections to fit the voice; the log says by how much.
 - Look at `out/frames/contact-sheet.png` (every still in one image), then open the
   PNG of any section that looks off. Each still is taken near the end of its section,
   or of its step or choice, after everything for it has appeared. Check that the sections are in order, all text
