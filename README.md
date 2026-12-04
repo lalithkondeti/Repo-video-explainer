@@ -1,22 +1,36 @@
 # repo-explainer-video
 
-A Claude skill that turns any codebase into a 60–90 second explainer video, so a new
-engineer can understand a repo in about a minute.
+A Claude skill that turns any codebase into an explainer video, so a new engineer can
+understand a repo fast. It makes two kinds:
 
-The skill analyzes the repository's structure, writes a storyboard from that analysis,
-validates it, and renders an MP4 with [Remotion](https://www.remotion.dev). Every video
-has the same sections, each opened by a title card:
+- **Quick** (default, about 90 s): one pass over the repo and one flow traced through
+  real code, for deciding whether to dig in.
+- **Deep** (5–8 minutes, in chapters): two or three flows through real code, the data
+  model, the design trade-offs and where to start making changes, for someone about to
+  work in the code.
 
-| # | Section | Shows | Default length |
+The skill analyzes the repository, reads the code, writes a storyboard, validates it
+against the repo, and renders an MP4 with [Remotion](https://www.remotion.dev). The
+sections, each opened by a title card (a chapter header in a deep video):
+
+| Section | Shows | Quick | Deep |
 |---|---|---|---|
-| 1 | Overview | What the project is, the problem it solves, who it's for | 10 s |
-| 2 | Tech Stack | Languages, frameworks, key libraries, infrastructure | 10 s |
-| 3 | Architecture | Main modules and how they connect, as an animated diagram | 20 s |
-| 4 | How It Works | One core flow traced end to end through real files | 20 s |
-| 5 | Project Structure | Folder map: where to find what | 10 s |
-| 6 | Get Started | Install, run and test commands, and where to contribute | 10 s |
+| Overview | What it is, the problem it solves, who it's for, key numbers | 10 s | 20–25 s |
+| Tech Stack | Languages, frameworks, key libraries, infrastructure | 8 s | 15–20 s |
+| Architecture | Main modules and how they connect, as an animated diagram | 16 s | 35–45 s |
+| Data Model | The stored records, their key fields and relations | optional | 30–40 s |
+| Key Concepts | Domain terms a newcomer must know | optional | 20–30 s |
+| How It Works | A flow traced step by step, with the real lines of code highlighted | 28 s | 2–3 flows, 45–65 s each |
+| Design Choices | What the team chose, why, and what it costs | 14 s | 40–55 s |
+| Project Structure | Folder map: where to find what | 8 s | 20–25 s |
+| Highlights/Roadmap | Notable features or plans from the README | optional | optional |
+| Get Started | Install, run and test commands, and where to contribute | 6 s | 15 s |
+| Where to Start | "To do this, open that" for the most likely changes | optional | 25–30 s |
 
-The optional **Key Concepts** and **Highlights/Roadmap** sections can be added.
+The narration explains why things are built the way they are, not only what they are.
+The picture follows it: each step, choice or item appears as the narration reaches it,
+and the code panel lights up the lines being talked about. The code on screen is read
+from the repo at render time, so it is always the real code.
 Captions are on by default. A spoken voiceover is optional: free and local by default
 ([Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), no API key), or OpenAI or ElevenLabs
 with your own key. Captions follow the voice sentence by sentence.
@@ -27,12 +41,13 @@ bright default.
 
 ## Example
 
-![Every section of the example video, one still each](examples/full-stack-fastapi-template-contact-sheet.png)
+![Stills from the example video, one per section, step and design choice](examples/full-stack-fastapi-template-contact-sheet.png)
 
 [`examples/full-stack-fastapi-template-explainer.mp4`](examples/full-stack-fastapi-template-explainer.mp4)
-is a 90-second, 1920x1080, captions-only video of
+is a 90-second, 1920x1080, captions-only quick video of
 [fastapi/full-stack-fastapi-template](https://github.com/fastapi/full-stack-fastapi-template)
-(commit `f8c6c14`), with all eight sections, in the colours the skill read from that
+(commit `c2a128a`). It traces logging in through six real code excerpts, from the login
+form to the token check, and explains three design choices, in the colours the skill read from that
 project's `frontend/src/index.css` (FastAPI's teal on white). It was rendered from
 [`examples/full-stack-fastapi-template-storyboard.json`](examples/full-stack-fastapi-template-storyboard.json).
 The picture above is the contact sheet `render.py --frames` writes for the visual check,
@@ -70,9 +85,10 @@ In Claude Code, from inside the repo you want explained, ask for something like:
 - "Make a video explaining this repo"
 - "Create a repo walkthrough video"
 - "Make an onboarding video for this codebase, 60 seconds, with narration"
+- "Make a deep walkthrough video of this repo"
 
-Claude asks which sections you want, the target length and whether to add narration,
-or uses the defaults (six core sections, 80 s, captions only). Then it runs the pipeline
+Claude asks quick or deep, which sections you want and whether to add narration,
+or uses the defaults (a quick 90 s video with the seven main sections, captions only). Then it runs the pipeline
 below and writes `out/<name>-explainer.mp4`. Add `out/` to your `.gitignore`.
 
 ### Run the scripts yourself
@@ -87,14 +103,16 @@ python scripts/analyze_repo.py path/to/repo -o out/analysis.json
 # 3. Validate, including that every path shown exists in the repo
 python scripts/validate_storyboard.py out/storyboard.json --repo path/to/repo
 
-# 4. Render the MP4, plus one PNG per section and a contact sheet for a visual check
+# 4. Render the MP4, plus stills and a contact sheet for a visual check
+#    (--repo is needed when steps show code: the lines are read from the repo)
 python scripts/render.py out/storyboard.json --repo path/to/repo --frames
 ```
 
 `render.py` options:
 
 - `-o`: output path (default `out/<name>-explainer.mp4`).
-- `--frames`: save one still per section and `contact-sheet.png` to `out/frames/`.
+- `--repo`: the repo root, for code excerpts and to check that every path shown exists.
+- `--frames`: save one still per section, step and design choice, and `contact-sheet.png`, to `out/frames/`.
 - `--workdir`: Remotion work directory (default `~/.cache/repo-explainer-video`).
 - `--browser-executable`: use an installed Chrome or Chromium when your network blocks
   Remotion's own browser download (also read from `REMOTION_BROWSER_EXECUTABLE`).
@@ -174,21 +192,24 @@ repo ──analyze_repo.py──▶ analysis.json ──Claude──▶ storyboa
 
   Imports are resolved for Python, JavaScript/TypeScript (including tsconfig path aliases
   and workspace packages), Go, Rust, Java/Kotlin/Scala/Groovy, C#, C/C++, Ruby and PHP.
-- **`references/storyboard.schema.json`** defines the storyboard: each section's on-screen
-  text, diagram nodes and edges, narration (also used for captions) and duration, with
-  text limits that keep 1080p frames readable.
+- **`references/storyboard.schema.json`** defines the storyboard: quick or deep, each
+  section's on-screen text, diagram nodes and edges, code ranges, narration (also used for
+  captions) and duration, with text limits that keep 1080p frames readable.
 - **`scripts/ui_theme.py`** reads the UI's colours and builds a readable video theme
   (see Colours above).
-- **`scripts/validate_storyboard.py`** checks the schema, section order, diagram edges,
-  total length (within 10% of the target), narration pace, theme contrast, and with
-  `--repo`, that every path in the video exists.
+- **`scripts/validate_storyboard.py`** checks the schema, section order, the quick or
+  deep limits, diagram edges, total length (within 10% of the target), narration pace,
+  caption length, theme contrast, and with `--repo`, that every path in the video exists
+  and every code range is inside its file.
 - **`assets/remotion/`** is the Remotion project: one React component per section in
-  `src/sections/`, plus the title cards, progress bar and captions. The architecture
-  diagram lays modules out by dependency depth and adds them one at a time.
+  `src/sections/`, plus the title cards, chapter headers, progress bar and captions. The
+  architecture diagram lays modules out by dependency depth, adds them one at a time and
+  sends packets along each edge. Code is highlighted with [Prism](https://prismjs.com).
 - **`scripts/voiceover.py`** speaks the narration with Kokoro, OpenAI or ElevenLabs and
   times every sentence.
 - **`scripts/render.py`** copies the template into the work directory, installs npm
-  dependencies once, optionally creates the voiceover, renders the MP4 (tagged BT.709 so
+  dependencies once, reads each code excerpt from the repo, optionally creates the
+  voiceover, renders the MP4 (tagged BT.709 so
   colors play back as designed), and reports the measured duration.
 
 ```
@@ -203,7 +224,7 @@ tests/                   pytest suite (run by CI with lint, type check and a rea
 ## Development
 
 ```bash
-python -m pytest                                        # 164 tests, Python 3.8 to 3.13
+python -m pytest                                        # 189 tests, Python 3.8 to 3.13
 ruff check --select E,F,W,B --line-length 160 scripts tests
 cd assets/remotion && npm ci && npm run typecheck       # TypeScript
 ```
