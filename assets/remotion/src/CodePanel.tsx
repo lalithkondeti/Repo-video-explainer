@@ -54,12 +54,27 @@ export function dedent(lines: string[]): string[] {
 
 const MONO_EM = 0.6; // advance width of a monospace character, in em
 const TAB_H = 58;
+const MIN_FS = 20; // smallest code text that stays readable on a phone
+const lineHeight = (fs: number) => Math.floor(fs * 1.5);
 
 /** Font size that fits `rows` lines of up to `cols` characters (plus a gutter) in w x h, within 20-32 px. */
 export function codeFontSize(rows: number, cols: number, w: number, h: number) {
   const byHeight = (h - TAB_H - 32) / (Math.max(1, rows) * 1.5);
   const byWidth = (w - 72) / ((cols + 5) * MONO_EM);
-  return Math.max(20, Math.min(32, Math.floor(Math.min(byHeight, byWidth))));
+  return Math.max(MIN_FS, Math.min(32, Math.floor(Math.min(byHeight, byWidth))));
+}
+
+/**
+ * Which lines to show when not all `total` fit in `h` even at the smallest size: a
+ * window that keeps the focus lines (indexes f0..f1) and as much around them as fits.
+ */
+export function codeWindow(total: number, h: number, f0: number, f1: number): [number, number] {
+  const fit = Math.max(1, Math.floor((h - TAB_H - 32) / lineHeight(MIN_FS)));
+  if (total <= fit) return [0, total];
+  const spare = Math.max(0, fit - (f1 - f0 + 1));
+  let first = Math.max(0, f0 - Math.min(2, Math.floor(spare / 2)));
+  first = Math.min(first, total - fit);
+  return [first, first + fit];
 }
 
 /**
@@ -69,13 +84,17 @@ export function codeFontSize(rows: number, cols: number, w: number, h: number) {
 export const CodePanel: React.FC<{ code: CodeRef; width: number; height: number; focusAt: number; color: string }> = ({ code, width, height, focusAt, color }) => {
   const frame = useCurrentFrame();
   const { colors, pick, panel } = useLook();
-  const raw = dedent(code.lines ?? []);
+  const all = code.lines ?? [];
+  const [f0, f1] = code.focus && code.focus.length ? [code.focus[0], code.focus[code.focus.length - 1]] : [code.from, code.to];
+  // highlight the whole excerpt (so strings and comments that span lines stay right), then show what fits
+  const [first, end] = codeWindow(all.length, height, f0 - code.from, f1 - code.from);
+  const text = dedent(all);
+  const raw = text.slice(first, end);
+  const lines = highlight(text.join("\n"), code.language).slice(first, end);
   const fs = codeFontSize(raw.length, Math.max(1, ...raw.map((l) => l.length)), width, height);
   const maxChars = Math.floor((width - 72) / (fs * MONO_EM)) - 5;
-  const lines = highlight(raw.join("\n"), code.language);
-  const [f0, f1] = code.focus && code.focus.length ? [code.focus[0], code.focus[code.focus.length - 1]] : [code.from, code.to];
   const spot = code.focus && code.focus.length ? interpolate(frame, [focusAt, focusAt + 10], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) : 0;
-  const lineH = Math.round(fs * 1.5);
+  const lineH = lineHeight(fs);
   const tone: Record<string, string> = {
     comment: colors.muted, prolog: colors.muted, doctype: colors.muted, cdata: colors.muted,
     keyword: pick(1), important: pick(1), atrule: pick(1), rule: pick(1), "control-flow": pick(1),
@@ -95,12 +114,12 @@ export const CodePanel: React.FC<{ code: CodeRef; width: number; height: number;
         ))}
         <span style={{ fontFamily: fonts.mono, fontSize: 26, fontWeight: 700, color, marginLeft: 8, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{code.path}</span>
         <span style={{ fontFamily: fonts.mono, fontSize: 24, color: colors.muted, whiteSpace: "nowrap" }}>
-          lines {code.from}–{code.to}
+          lines {code.from + first}–{code.from + end - 1}
         </span>
       </div>
       <div style={{ padding: "16px 0", fontFamily: fonts.mono, fontSize: fs, lineHeight: `${lineH}px` }}>
         {lines.map((pieces, i) => {
-          const n = code.from + i;
+          const n = code.from + first + i;
           const inFocus = n >= f0 && n <= f1;
           budget = maxChars;
           return (

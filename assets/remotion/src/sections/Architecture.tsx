@@ -1,6 +1,6 @@
 import React from "react";
 import { interpolate, useCurrentFrame } from "remotion";
-import { arrowHead, labelSpot, layout, quad, route, shortPath, type Rect } from "../graph";
+import { arrowHead, labelSpot, labelWidth, layout, quad, route, shortPath, type Rect } from "../graph";
 import { appear, fonts, useLook } from "../theme";
 import type { Box, Section } from "../types";
 
@@ -14,7 +14,9 @@ export const Architecture: React.FC<{ content: Content; box: Box; frames: number
   const { colors, pick, tinted } = useLook();
   const frame = useCurrentFrame();
   const { nodes, edges } = content;
-  const rects = layout(nodes.map((n) => n.id), edges, box, (_, w, h) => ({ w: Math.min(440, w), h: Math.min(180, h) }));
+  // room between columns for the longest edge label, so labels sit beside their arrows
+  const minGap = Math.max(0, ...edges.map((e) => labelWidth(e.label) + 36));
+  const rects = layout(nodes.map((n) => n.id), edges, box, (_, w, h) => ({ w: Math.min(440, w), h: Math.min(180, h) }), false, minGap);
   const index = new Map(nodes.map((n, i) => [n.id, i]));
   const step = Math.min(30, (frames * 0.5) / nodes.length);
   const nodeStart = (i: number) => 6 + i * step;
@@ -24,18 +26,18 @@ export const Architecture: React.FC<{ content: Content; box: Box; frames: number
   const routed = edges.map((e) => {
     const a = index.get(e.from)!;
     const b = index.get(e.to)!;
-    return { e, a, b, r: route(rects[a], rects[b], rects.filter((_, i) => i !== a && i !== b)) };
+    const r = route(rects[a], rects[b], rects.filter((_, i) => i !== a && i !== b));
+    const lw = labelWidth(e.label);
+    const spot = e.label ? labelSpot(r, lw, [...rects, ...placed]) : null;
+    if (spot) placed.push({ x: spot.x - lw / 2, y: spot.y - 20, w: lw, h: 40 });
+    const start = Math.max(nodeStart(a), nodeStart(b)) + 10;
+    return { e, a, b, r, spot, p: interpolate(frame, [start, start + 16], [0, 1], clamp) };
   });
 
   return (
     <div style={{ position: "relative", width: box.width, height: box.height }}>
       <svg width={box.width} height={box.height} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
-        {routed.map(({ e, a, b, r }, k) => {
-          const start = Math.max(nodeStart(a), nodeStart(b)) + 10;
-          const p = interpolate(frame, [start, start + 16], [0, 1], clamp);
-          const lw = (e.label?.length ?? 0) * 13 + 32;
-          const spot = labelSpot(r, lw, [...rects, ...placed]);
-          if (e.label) placed.push({ x: spot.x - lw / 2, y: spot.y - 20, w: lw, h: 40 });
+        {routed.map(({ a, r, p }, k) => {
           // after the build, data keeps flowing along every edge, one after another
           const t = frame - built - k * 9;
           const dot = t >= 0 ? quad(r.a, r.c, r.b, (t % TRIP) / TRIP) : null;
@@ -44,13 +46,6 @@ export const Architecture: React.FC<{ content: Content; box: Box; frames: number
               <path d={`M ${r.a.x} ${r.a.y} Q ${r.c.x} ${r.c.y} ${r.b.x} ${r.b.y}`} fill="none" stroke={pick(a)} strokeWidth={5} strokeDasharray={r.length} strokeDashoffset={r.length * (1 - p)} />
               <polygon points={arrowHead(r)} fill={pick(a)} opacity={p > 0.9 ? 1 : 0} />
               {dot ? <circle cx={dot.x} cy={dot.y} r={11} fill={pick(a)} stroke={colors.surface} strokeWidth={3} style={{ filter: `drop-shadow(0 0 10px ${pick(a)})` }} /> : null}
-              {e.label ? (
-                <foreignObject x={spot.x - 170} y={spot.y - 22} width={340} height={44} opacity={p}>
-                  <div style={{ display: "flex", justifyContent: "center" }}>
-                    <span style={{ fontSize: 25, lineHeight: "34px", color: colors.text, fontWeight: 700, background: colors.overlay, border: `2px solid ${pick(a)}`, padding: "0 12px", borderRadius: 8, whiteSpace: "nowrap" }}>{e.label}</span>
-                  </div>
-                </foreignObject>
-              ) : null}
             </g>
           );
         })}
@@ -89,6 +84,17 @@ export const Architecture: React.FC<{ content: Content; box: Box; frames: number
           </div>
         );
       })}
+      {routed.map(({ e, a, spot, p }, k) => (spot ? <EdgeLabel key={k} text={e.label!} at={spot} color={pick(a)} opacity={p} /> : null))}
+    </div>
+  );
+};
+
+/** An edge label, drawn above the nodes so nothing can hide it. */
+export const EdgeLabel: React.FC<{ text: string; at: { x: number; y: number }; color: string; opacity: number }> = ({ text, at, color, opacity }) => {
+  const { colors } = useLook();
+  return (
+    <div style={{ position: "absolute", left: at.x - 200, top: at.y - 20, width: 400, height: 40, display: "flex", justifyContent: "center", alignItems: "center", opacity }}>
+      <span style={{ fontSize: 22, lineHeight: "32px", color: colors.text, fontWeight: 700, background: colors.overlay, border: `2px solid ${color}`, padding: "0 12px", borderRadius: 8, whiteSpace: "nowrap" }}>{text}</span>
     </div>
   );
 };

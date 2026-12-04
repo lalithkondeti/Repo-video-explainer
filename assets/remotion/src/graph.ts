@@ -37,7 +37,8 @@ export function layers(ids: string[], edges: Edge[]): number[] {
  * Left-to-right columns by layer when that fits, else rows by layer, else a grid.
  * With `roomiest`, picks whichever of those gives the nodes the most area (used for
  * entity cards, which need height more than a left-to-right reading order).
- * `size(i, w, h)` returns the box of node i given the room it has.
+ * `size(i, w, h)` returns the box of node i given the room it has. `minGap` widens the
+ * space between columns (for edge labels) as far as the nodes can spare it.
  */
 export function layout(
   ids: string[],
@@ -45,12 +46,20 @@ export function layout(
   box: Box,
   size: (i: number, w: number, h: number) => { w: number; h: number },
   roomiest = false,
+  minGap = 0,
 ): Rect[] {
   const layer = layers(ids, edges);
   const count = Math.max(...layer) + 1;
   const groups: number[][] = Array.from({ length: count }, () => []);
   layer.forEach((l, i) => groups[l].push(i));
   const widest = Math.max(...groups.map((g) => g.length));
+  const index = new Map(ids.map((id, i) => [id, i]));
+  const parents: number[][] = ids.map(() => []);
+  for (const e of edges) {
+    const a = index.get(e.from);
+    const b = index.get(e.to);
+    if (a !== undefined && b !== undefined && layer[a] < layer[b]) parents[b].push(a);
+  }
 
   const build = (mode: "cols" | "rows" | "grid"): Rect[] => {
     const rects: Rect[] = new Array(ids.length);
@@ -60,16 +69,47 @@ export function layout(
     };
     if (mode === "cols") {
       const colW = box.width / count;
-      const gap = count >= 4 ? 100 : 150;
+      const base = count >= 4 ? 100 : 150;
+      const gap = Math.max(base, Math.min(minGap, colW - 250));
+      const SPACE = 36;
       groups.forEach((g, c) => {
         const rowH = box.height / g.length;
-        g.forEach((i, r) => place(i, colW * (c + 0.5), rowH * (r + 0.5), colW - gap, rowH - 36));
+        const hs = g.map((i) => size(i, colW - gap, rowH - SPACE).h);
+        // Sit each node level with the nodes that point at it, so edges stay short and
+        // don't cut across the column; then push them apart until none overlap.
+        const want = g.map((i, r) => {
+          const ps = parents[i].map((p) => rects[p]).filter(Boolean);
+          return c > 0 && ps.length ? ps.reduce((sum, p) => sum + p.y + p.h / 2, 0) / ps.length : rowH * (r + 0.5);
+        });
+        const order = g.map((_, r) => r).sort((x, y) => want[x] - want[y] || x - y);
+        const ys: number[] = new Array(g.length);
+        order.forEach((r, k) => {
+          const prev = k ? order[k - 1] : -1;
+          ys[r] = prev < 0 ? Math.max(want[r], hs[r] / 2) : Math.max(want[r], ys[prev] + (hs[prev] + hs[r]) / 2 + SPACE);
+        });
+        const last = order[order.length - 1];
+        const over = ys[last] + hs[last] / 2 - box.height;
+        if (over > 0) order.forEach((r) => (ys[r] -= over));
+        const first = order[0];
+        const under = hs[first] / 2 - ys[first];
+        if (under > 0) order.forEach((r) => (ys[r] += under));
+        g.forEach((i, r) => place(i, colW * (c + 0.5), ys[r], colW - gap, rowH - SPACE));
       });
     } else if (mode === "rows") {
-      const rowH = box.height / count;
+      // Rows as tall as their tallest card needs, shrunk evenly when they don't all fit.
+      const GAP = 90;
+      const need = groups.map((g) => Math.max(...g.map((i) => size(i, box.width / g.length - 40, 10000).h)));
+      const room = box.height - GAP * (count - 1);
+      const total = need.reduce((a, b) => a + b, 0);
+      const k = Math.min(1, room / total);
+      const heights = need.map((n) => n * k);
+      const spare = box.height - heights.reduce((a, b) => a + b, 0) - GAP * (count - 1);
+      const gap = GAP + (count > 1 ? Math.min(60, spare / (count - 1)) : 0);
+      let y = (box.height - heights.reduce((a, b) => a + b, 0) - gap * (count - 1)) / 2;
       groups.forEach((g, r) => {
         const colW = box.width / g.length;
-        g.forEach((i, c) => place(i, colW * (c + 0.5), rowH * (r + 0.5), colW - 40, rowH - 90));
+        g.forEach((i, c) => place(i, colW * (c + 0.5), y + heights[r] / 2, colW - 40, heights[r]));
+        y += heights[r] + gap;
       });
     } else {
       const cols = Math.min(4, ids.length <= 4 ? ids.length : Math.ceil(ids.length / 2));
@@ -116,20 +156,24 @@ export function route(ra: Rect, rb: Rect, others: Rect[]) {
   const hits = (c: Pt) => {
     const a = exitPoint(ra, c, 8);
     const b = exitPoint(rb, c, 14);
+    let n = 0;
     for (let i = 1; i < 20; i++) {
       const p = quad(a, c, b, i / 20);
-      if (others.some((r) => p.x > r.x - 12 && p.x < r.x + r.w + 12 && p.y > r.y - 12 && p.y < r.y + r.h + 12)) return true;
+      if (others.some((r) => p.x > r.x - 12 && p.x < r.x + r.w + 12 && p.y > r.y - 12 && p.y < r.y + r.h + 12)) n++;
     }
-    return false;
+    return n;
   };
   const mid = { x: (ca.x + cb.x) / 2, y: (ca.y + cb.y) / 2 };
   let c = mid;
-  for (const off of [0, 150, -150, 280, -280]) {
+  let fewest = Infinity;
+  for (const off of [0, 120, -120, 220, -220, 320, -320, 440, -440]) {
     const cand = { x: mid.x + n.x * off, y: mid.y + n.y * off };
-    if (!hits(cand)) {
+    const h = hits(cand);
+    if (h < fewest) {
+      fewest = h;
       c = cand;
-      break;
     }
+    if (!h) break;
   }
   const a = exitPoint(ra, c, 8);
   const b = exitPoint(rb, c, 14);
@@ -138,21 +182,36 @@ export function route(ra: Rect, rb: Rect, others: Rect[]) {
   return { a, c, b, length, middle: quad(a, c, b, 0.5) };
 }
 
-/** Where to put a label of width `lw` beside the curve's middle, clear of every box and earlier label. */
+/** Width of an edge label as drawn (22 px bold, with padding and border). */
+export const labelWidth = (text?: string) => (text ? Math.ceil(text.length * 11.6) + 30 : 0);
+
+/**
+ * Where to centre a label of width `lw` for a routed edge: beside the curve near its
+ * middle if there is room, else on the curve itself (the label hides that bit of line),
+ * moving along the curve before moving away from it, and never over a box or an
+ * earlier label if that can be helped.
+ */
 export function labelSpot(r: ReturnType<typeof route>, lw: number, boxes: Rect[]): Pt {
-  const tl = Math.hypot(r.b.x - r.c.x, r.b.y - r.c.y) || 1;
-  const ux = (r.b.x - r.c.x) / tl;
-  const uy = (r.b.y - r.c.y) / tl;
-  let nx = -uy;
-  let ny = ux;
-  if (ny > 0 || (ny === 0 && nx > 0)) [nx, ny] = [-nx, -ny];
-  const off = Math.abs(nx) * (lw / 2) + Math.abs(ny) * 22 + 6;
-  const clear = (x: number, y: number) => !boxes.some((b) => x + lw / 2 > b.x - 6 && x - lw / 2 < b.x + b.w + 6 && y + 20 > b.y - 6 && y - 20 < b.y + b.h + 6);
-  return (
-    [0, 40, 80, 120].flatMap((d) => [off + d, -(off + d)])
-      .map((o) => ({ x: r.middle.x + nx * o, y: r.middle.y + ny * o }))
-      .find((s) => clear(s.x, s.y)) ?? { x: r.middle.x + nx * off, y: r.middle.y + ny * off }
-  );
+  const clear = (p: Pt) => !boxes.some((b) => p.x + lw / 2 > b.x - 6 && p.x - lw / 2 < b.x + b.w + 6 && p.y + 20 > b.y - 6 && p.y - 20 < b.y + b.h + 6);
+  const at = (t: number, side: number, d: number): Pt => {
+    const p = quad(r.a, r.c, r.b, t);
+    const tx = 2 * (1 - t) * (r.c.x - r.a.x) + 2 * t * (r.b.x - r.c.x);
+    const ty = 2 * (1 - t) * (r.c.y - r.a.y) + 2 * t * (r.b.y - r.c.y);
+    const tl = Math.hypot(tx, ty) || 1;
+    let nx = -ty / tl;
+    let ny = tx / tl;
+    if (ny > 0 || (ny === 0 && nx > 0)) [nx, ny] = [-nx, -ny]; // above, or left, first
+    if (!side) return p;
+    const off = Math.abs(nx) * (lw / 2) + Math.abs(ny) * 20 + 6 + d;
+    return { x: p.x + nx * off * side, y: p.y + ny * off * side };
+  };
+  const tries: Pt[] = [];
+  for (const t of [0.5, 0.4, 0.6, 0.3, 0.7, 0.22, 0.78]) {
+    for (const d of [0, 10, 20]) tries.push(at(t, 1, d), at(t, -1, d));
+    tries.push(at(t, 0, 0));
+  }
+  for (let d = 30; d <= 120; d += 10) tries.push(at(0.5, 1, d), at(0.5, -1, d));
+  return tries.find(clear) ?? at(0.5, 0, 0);
 }
 
 /** Arrow head at the end of a routed curve. */

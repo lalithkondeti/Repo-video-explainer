@@ -1,7 +1,8 @@
 import React from "react";
 import { interpolate, useCurrentFrame } from "remotion";
-import { arrowHead, labelSpot, layout, route, shortPath, type Rect } from "../graph";
+import { arrowHead, labelSpot, labelWidth, layout, route, shortPath, type Rect } from "../graph";
 import { appear, fonts, useLook } from "../theme";
+import { EdgeLabel } from "./Architecture";
 import type { Box, Section } from "../types";
 
 type Content = Extract<Section, { id: "data-model" }>["content"];
@@ -23,33 +24,26 @@ export const DataModel: React.FC<{ content: Content; box: Box; frames: number }>
   const step = Math.min(36, (frames * 0.45) / entities.length);
   const start = (i: number) => 6 + i * step;
   const placed: Rect[] = [];
+  const routed = relations.map((rel) => {
+    const a = index.get(rel.from)!;
+    const b = index.get(rel.to)!;
+    const r = route(rects[a], rects[b], rects.filter((_, i) => i !== a && i !== b));
+    const lw = labelWidth(rel.label);
+    const spot = rel.label ? labelSpot(r, lw, [...rects, ...placed]) : null;
+    if (spot) placed.push({ x: spot.x - lw / 2, y: spot.y - 20, w: lw, h: 40 });
+    const s = Math.max(start(a), start(b)) + 12;
+    return { rel, a, r, spot, p: interpolate(frame, [s, s + 16], [0, 1], clamp) };
+  });
 
   return (
     <div style={{ position: "relative", width: box.width, height: box.height }}>
       <svg width={box.width} height={box.height} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
-        {relations.map((rel, k) => {
-          const a = index.get(rel.from)!;
-          const b = index.get(rel.to)!;
-          const r = route(rects[a], rects[b], rects.filter((_, i) => i !== a && i !== b));
-          const s = Math.max(start(a), start(b)) + 12;
-          const p = interpolate(frame, [s, s + 16], [0, 1], clamp);
-          const lw = (rel.label?.length ?? 0) * 13 + 32;
-          const spot = labelSpot(r, lw, [...rects, ...placed]);
-          if (rel.label) placed.push({ x: spot.x - lw / 2, y: spot.y - 20, w: lw, h: 40 });
-          return (
-            <g key={k} opacity={p > 0 ? 1 : 0}>
-              <path d={`M ${r.a.x} ${r.a.y} Q ${r.c.x} ${r.c.y} ${r.b.x} ${r.b.y}`} fill="none" stroke={pick(a)} strokeWidth={4} strokeDasharray={r.length} strokeDashoffset={r.length * (1 - p)} />
-              <polygon points={arrowHead(r, 20)} fill={pick(a)} opacity={p > 0.9 ? 1 : 0} />
-              {rel.label ? (
-                <foreignObject x={spot.x - 170} y={spot.y - 22} width={340} height={44} opacity={p}>
-                  <div style={{ display: "flex", justifyContent: "center" }}>
-                    <span style={{ fontSize: 25, lineHeight: "34px", color: colors.text, fontWeight: 700, background: colors.overlay, border: `2px solid ${pick(a)}`, padding: "0 12px", borderRadius: 8, whiteSpace: "nowrap" }}>{rel.label}</span>
-                  </div>
-                </foreignObject>
-              ) : null}
-            </g>
-          );
-        })}
+        {routed.map(({ a, r, p }, k) => (
+          <g key={k} opacity={p > 0 ? 1 : 0}>
+            <path d={`M ${r.a.x} ${r.a.y} Q ${r.c.x} ${r.c.y} ${r.b.x} ${r.b.y}`} fill="none" stroke={pick(a)} strokeWidth={4} strokeDasharray={r.length} strokeDashoffset={r.length * (1 - p)} />
+            <polygon points={arrowHead(r, 20)} fill={pick(a)} opacity={p > 0.9 ? 1 : 0} />
+          </g>
+        ))}
       </svg>
       {entities.map((e, i) => {
         const r = rects[i];
@@ -75,6 +69,7 @@ export const DataModel: React.FC<{ content: Content; box: Box; frames: number }>
           </div>
         );
       })}
+      {routed.map(({ rel, a, spot, p }, k) => (spot ? <EdgeLabel key={k} text={rel.label!} at={spot} color={pick(a)} opacity={p} /> : null))}
     </div>
   );
 };
