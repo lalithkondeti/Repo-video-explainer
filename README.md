@@ -236,8 +236,9 @@ storyboard with real Remotion and keeps the MP4 and contact sheet as a build art
 
 ## Limitations
 
-- Rendering is CPU-bound: a 90 s video took about 2 minutes on a GitHub Actions runner,
-  including the first-time download, and about 6.5 minutes on a slower machine.
+- Rendering is CPU-bound. On a GitHub Actions runner, including first-time downloads, a
+  90 s video took 2.5 to 4 minutes and a 6-minute deep video with a voice 10 to 12 minutes;
+  a slower machine takes two to three times as long.
 - Import resolution uses regular expressions, not a compiler. Dynamic imports, build-time
   aliases outside `tsconfig.json` (such as Vite or webpack aliases), and languages not
   listed above produce no graph edges. Claude is told to read the code in that case.
