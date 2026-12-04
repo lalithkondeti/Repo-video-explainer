@@ -1,8 +1,8 @@
-render_seconds=230
+render_seconds=192
 video_seconds=92.501000
-total 11032
-drwxr-xr-x  3 runner runner     4096 Dec  4 09:33 .
-drwxr-xr-x 11 runner runner     4096 Dec  4 09:29 ..
-drwxr-xr-x  2 runner runner     4096 Dec  4 09:33 frames
--rw-r--r--  1 runner runner 11279576 Dec  4 09:33 hansa-quick.mp4
--rw-r--r--  1 runner runner       43 Dec  4 09:33 timing.txt
+total 11028
+drwxr-xr-x  3 runner runner     4096 Dec  4 09:51 .
+drwxr-xr-x 11 runner runner     4096 Dec  4 09:47 ..
+drwxr-xr-x  2 runner runner     4096 Dec  4 09:51 frames
+-rw-r--r--  1 runner runner 11274554 Dec  4 09:50 hansa-quick.mp4
+-rw-r--r--  1 runner runner       43 Dec  4 09:51 timing.txt
