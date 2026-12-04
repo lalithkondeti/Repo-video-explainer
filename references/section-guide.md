@@ -15,7 +15,7 @@ enforces them.
   (10 s = 28 words, 20 s = 56 words). A word is anything between spaces, so `net/http`
   and `404` each count as one. Captions are generated from the narration.
   With `settings.narration` on, aim for about 2.3 words per second (10 s = 23 words):
-  speech is slower than reading, and `render.py` lengthens any section whose voiceover
+  speech is slower than reading (Kokoro speaks about 2.5 words a second, pauses included), and `render.py` lengthens any section whose voiceover
   doesn't fit, which pushes the video past its target.
 - Each section opens with a 1.5 s title card, so content gets `durationSeconds - 1.5` s.
 - Titles: use `Overview`, `Tech Stack`, `Architecture`, `How It Works`,
