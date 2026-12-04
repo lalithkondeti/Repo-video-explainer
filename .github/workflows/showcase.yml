@@ -1,0 +1,55 @@
+# Temporary: renders test videos for review. Removed before merging.
+name: Showcase
+
+on:
+  push:
+    paths: ["showcase/**", ".github/workflows/showcase.yml", "assets/remotion/src/**", "scripts/render.py"]
+  workflow_dispatch:
+
+jobs:
+  render:
+    name: Render ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: hansa-quick
+            url: https://github.com/lalithkondeti/vendor-management-system---Hansa--.git
+            sha: 9fc68be6f42346bc73b728bb4387db3065d0c35f
+          - name: hansa-deep
+            url: https://github.com/lalithkondeti/vendor-management-system---Hansa--.git
+            sha: 9fc68be6f42346bc73b728bb4387db3065d0c35f
+          - name: chi-deep
+            url: https://github.com/go-chi/chi.git
+            sha: c64ed7d6635f33a8b2feaff7dcfa55677023ac7d
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Get the repo at the storyboard's commit
+        run: |
+          git init -q "$RUNNER_TEMP/repo"
+          cd "$RUNNER_TEMP/repo"
+          git fetch -q --depth 1 "${{ matrix.url }}" "${{ matrix.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: Validate
+        run: python scripts/validate_storyboard.py showcase/${{ matrix.name }}.json --repo "$RUNNER_TEMP/repo"
+      - name: Render (timed)
+        run: |
+          mkdir -p out
+          start=$(date +%s)
+          python scripts/render.py showcase/${{ matrix.name }}.json -o out/${{ matrix.name }}.mp4 --frames --repo "$RUNNER_TEMP/repo"
+          end=$(date +%s)
+          duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 out/${{ matrix.name }}.mp4)
+          { echo "render_seconds=$((end - start))"; echo "video_seconds=$duration"; ls -la out/; } | tee out/timing.txt
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.name }}
+          path: out/

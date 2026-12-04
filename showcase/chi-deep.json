@@ -1,0 +1,300 @@
+{
+  "version": 1,
+  "repo": {"name": "chi", "tagline": "A small, composable HTTP router for Go, built on net/http"},
+  "settings": {"targetSeconds": 330, "mode": "deep", "captions": true, "narration": false},
+  "sections": [
+    {
+      "id": "overview",
+      "title": "Overview",
+      "durationSeconds": 20,
+      "narration": "chi is a router for Go web services. It matches a request's path to your handler, and runs middleware around it. It uses only the standard library, so any net/http handler works with it. Let's see how routes are stored, how a request finds one, and how sub-routers fit in.",
+      "content": {
+        "summary": "A lightweight router that keeps large Go REST APIs organised as many small, composable routers.",
+        "problem": "The standard mux alone makes big APIs hard to split into groups, sub-routers and middleware stacks.",
+        "audience": "Go developers building HTTP services, or contributors to chi",
+        "facts": [
+          {"value": "0", "label": "dependencies"},
+          {"value": "5", "label": "core files"},
+          {"value": "25+", "label": "ready middlewares"}
+        ]
+      }
+    },
+    {
+      "id": "tech-stack",
+      "title": "Tech Stack",
+      "durationSeconds": 12,
+      "narration": "It's plain Go: net/http for the interfaces, context for request values, and sync.Pool for speed. Tests run with go test and the race detector.",
+      "content": {
+        "groups": [
+          {"label": "Language", "items": ["Go 1.24"]},
+          {"label": "Standard library", "items": ["net/http", "context", "sync.Pool", "regexp"]},
+          {"label": "Testing", "items": ["go test -race", "GitHub Actions"]}
+        ]
+      }
+    },
+    {
+      "id": "architecture",
+      "title": "Architecture",
+      "durationSeconds": 34,
+      "narration": "Your code creates a Mux, adds middleware with Use, and registers routes like Get. Middleware comes from the middleware package, or from anything shaped like func of handler to handler. The Mux wraps all middleware around its own router once, as a single chain. Routes live in a radix tree, which inserts patterns and finds matches. Each request borrows a route context from a pool, which collects the URL parameters.",
+      "content": {
+        "nodes": [
+          {"id": "app", "label": "Your handlers", "detail": "NewRouter, Use, Get, Route", "path": "_examples/"},
+          {"id": "mw", "label": "Middleware package", "detail": "Logger, RequestID, Recoverer", "path": "middleware/"},
+          {"id": "mux", "label": "Mux", "detail": "the router itself", "path": "mux.go"},
+          {"id": "chain", "label": "Middleware chain", "detail": "built once", "path": "chain.go"},
+          {"id": "tree", "label": "Radix tree", "detail": "patterns to handlers", "path": "tree.go"},
+          {"id": "ctx", "label": "Route context", "detail": "URL params, patterns", "path": "context.go"}
+        ],
+        "edges": [
+          {"from": "app", "to": "mux", "label": "registers routes"},
+          {"from": "app", "to": "mw", "label": "r.Use(...)"},
+          {"from": "mux", "to": "chain", "label": "wraps once"},
+          {"from": "mux", "to": "tree", "label": "insert + find"},
+          {"from": "mux", "to": "ctx", "label": "pooled"},
+          {"from": "tree", "to": "ctx", "label": "URL params"}
+        ]
+      }
+    },
+    {
+      "id": "key-concepts",
+      "title": "Key Concepts",
+      "durationSeconds": 25,
+      "narration": "Five ideas cover most of chi. Middleware is a function that wraps one handler in another. The radix tree stores routes by shared prefixes. The route context carries URL parameters through the request. With and Group add middleware for just some routes. And Mount attaches a whole router under a path.",
+      "content": {
+        "concepts": [
+          {
+            "term": "Middleware",
+            "definition": "func(http.Handler) http.Handler: wraps the next handler to act before and after it."
+          },
+          {
+            "term": "Radix tree",
+            "definition": "Routes stored by shared prefixes, with child groups for static, regexp, param and catch-all."
+          },
+          {
+            "term": "Route context",
+            "definition": "A pooled *Context on each request, holding URL params and matched patterns."
+          },
+          {"term": "Inline mux", "definition": "With and Group share the tree but carry their own extra middleware."},
+          {"term": "Mount", "definition": "Attach any http.Handler, often another chi router, under a path prefix."}
+        ]
+      }
+    },
+    {
+      "id": "how-it-works",
+      "title": "Registering Routes",
+      "durationSeconds": 44,
+      "narration": "A program makes a router, adds middleware, and registers a handler for a path. Use only appends to the middleware list, and refuses once any route exists. The first route freezes the chain, building one handler from the middleware and the router. chain wraps the endpoint from the last middleware to the first, so the first Use runs first. Then the pattern goes into the tree, under a static, regexp, param or catch-all child.",
+      "content": {
+        "flow": "Setting up a router",
+        "steps": [
+          {
+            "label": "Make a router",
+            "detail": "chi.NewRouter()",
+            "why": "Handlers are plain net/http functions",
+            "code": {"path": "_examples/hello-world/main.go", "from": 10, "to": 20, "focus": [11, 16]}
+          },
+          {
+            "label": "Add middleware",
+            "detail": "mx.Use",
+            "why": "All middleware must come before routes",
+            "code": {"path": "mux.go", "from": 100, "to": 105, "focus": [101, 104]}
+          },
+          {
+            "label": "Freeze the chain",
+            "detail": "mx.handle",
+            "why": "Built once, not on every request",
+            "code": {"path": "mux.go", "from": 435, "to": 450, "focus": [436, 438]}
+          },
+          {
+            "label": "Wrap back to front",
+            "detail": "chain()",
+            "why": "So the first Use is the outermost layer",
+            "code": {"path": "chain.go", "from": 36, "to": 49, "focus": [43, 46]}
+          },
+          {
+            "label": "Insert into the tree",
+            "detail": "node types",
+            "why": "Four kinds of child, tried in this order",
+            "code": {"path": "tree.go", "from": 88, "to": 95, "focus": [91, 94]}
+          }
+        ]
+      }
+    },
+    {
+      "id": "how-it-works",
+      "title": "Serving a Request",
+      "durationSeconds": 50,
+      "narration": "ServeHTTP takes a route context from a pool, resets it, and attaches it to the request. The request then passes through every middleware, each wrapping the next handler. routeHTTP works out the path and method, and answers 405 for a method chi doesn't know. In the tree, static children are tried first, matching the path's prefix byte by byte. Param children capture text up to the next delimiter, and regexp params must also match. With a match, the params are copied to the request and the handler runs.",
+      "content": {
+        "flow": "A request finding its handler",
+        "steps": [
+          {
+            "label": "Borrow a context",
+            "detail": "Mux.ServeHTTP",
+            "why": "Reuse saves allocations on every request",
+            "code": {"path": "mux.go", "from": 77, "to": 91, "focus": [81, 87]}
+          },
+          {
+            "label": "Run the middleware",
+            "detail": "e.g. RequestID",
+            "why": "Each one wraps the next handler",
+            "code": {"path": "middleware/request_id.go", "from": 67, "to": 79, "focus": [70, 76]}
+          },
+          {
+            "label": "Pick path and method",
+            "detail": "Mux.routeHTTP",
+            "why": "Unknown methods stop before any lookup",
+            "code": {"path": "mux.go", "from": 472, "to": 481, "focus": [476, 480]}
+          },
+          {
+            "label": "Walk static children",
+            "detail": "node.findRoute",
+            "why": "Exact text wins over parameters",
+            "code": {"path": "tree.go", "from": 428, "to": 440, "focus": [429, 434]}
+          },
+          {
+            "label": "Capture parameters",
+            "detail": "{id} and {id:[0-9]+}",
+            "why": "A parameter never spans a slash",
+            "code": {"path": "tree.go", "from": 457, "to": 468, "focus": [457, 467]}
+          },
+          {
+            "label": "Call the handler",
+            "detail": "h.ServeHTTP",
+            "why": "Params also reach r.PathValue",
+            "code": {"path": "mux.go", "from": 483, "to": 498, "focus": [483, 491]}
+          }
+        ]
+      }
+    },
+    {
+      "id": "how-it-works",
+      "title": "Mounting Sub-routers",
+      "durationSeconds": 40,
+      "narration": "Route builds a fresh router, lets you fill it, and mounts it at a pattern. Mount panics if the pattern is taken, or if a router is mounted onto itself. A sub-router without its own 404 and 405 handlers borrows its parent's. At request time, the mount handler strips the matched prefix from the path. Underneath, Mount is just a catch-all route for the pattern followed by a star.",
+      "content": {
+        "flow": "Splitting an API into routers",
+        "steps": [
+          {
+            "label": "Route makes a sub-router",
+            "detail": "Mux.Route",
+            "why": "Shorthand for NewRouter plus Mount",
+            "code": {"path": "mux.go", "from": 278, "to": 286, "focus": [282, 284]}
+          },
+          {
+            "label": "Check for mistakes",
+            "detail": "Mux.Mount",
+            "why": "Fails at startup, not at request time",
+            "code": {"path": "mux.go", "from": 300, "to": 314, "focus": [302, 303]}
+          },
+          {
+            "label": "Inherit error handlers",
+            "detail": "NotFound, MethodNotAllowed",
+            "why": "Errors look the same across routers",
+            "code": {"path": "mux.go", "from": 316, "to": 321, "focus": [316, 321]}
+          },
+          {
+            "label": "Strip the prefix",
+            "detail": "nextRoutePath",
+            "why": "The sub-router sees only the rest of the path",
+            "code": {"path": "mux.go", "from": 323, "to": 336, "focus": [326, 327]}
+          },
+          {
+            "label": "Register a wildcard",
+            "detail": "pattern + \"*\"",
+            "why": "So any path under the prefix reaches it",
+            "code": {"path": "mux.go", "from": 338, "to": 353, "focus": [338, 349]}
+          }
+        ]
+      }
+    },
+    {
+      "id": "design-choices",
+      "title": "Design Choices",
+      "durationSeconds": 45,
+      "narration": "chi speaks only net/http, so it works with any standard handler or middleware. Routes sit in a radix tree, so lookups follow the path rather than scanning every route. The middleware chain is fixed before the first route, so it's built once. Route contexts come from a pool, saving allocations on every request. Setup mistakes panic, so a broken router never starts serving.",
+      "content": {
+        "choices": [
+          {
+            "choice": "Only net/http types",
+            "why": "Any standard handler or middleware works with chi, and so does chi with others.",
+            "tradeoff": "No JSON or binding helpers in the core; go-chi/render covers that."
+          },
+          {
+            "choice": "A radix tree per router",
+            "why": "Lookups follow the path's characters instead of scanning a list of routes.",
+            "tradeoff": "tree.go is the largest and hardest file to change."
+          },
+          {
+            "choice": "Middleware fixed before routes",
+            "why": "The full chain is built once, not on every request.",
+            "tradeoff": "Calling Use after a route panics; use With or Group instead."
+          },
+          {
+            "choice": "Pooled route contexts",
+            "why": "Reusing contexts saves allocations on every request.",
+            "tradeoff": "The context goes back to the pool when the request ends, so don't keep it."
+          },
+          {
+            "choice": "Panics for setup errors",
+            "why": "Bad patterns and double mounts fail loudly before serving.",
+            "tradeoff": "Routes built at runtime need care, since a mistake panics."
+          }
+        ]
+      }
+    },
+    {
+      "id": "structure",
+      "title": "Project Structure",
+      "durationSeconds": 20,
+      "narration": "The whole router is five files at the top level. Middleware lives in its own package, one file each with tests beside it. Runnable examples sit in _examples.",
+      "content": {
+        "entries": [
+          {"path": "chi.go", "description": "The Router interface and NewRouter"},
+          {"path": "mux.go", "description": "Mux: Use, Route, Mount and request handling"},
+          {"path": "tree.go", "description": "The radix tree: insert, find and walk routes"},
+          {"path": "chain.go", "description": "Builds one handler from a middleware stack"},
+          {"path": "context.go", "description": "Route context and URL parameters"},
+          {"path": "middleware/", "description": "Logger, RequestID, Recoverer, Timeout and more"},
+          {"path": "_examples/", "description": "Runnable programs: hello-world, rest, fileserver"},
+          {"path": "mux_test.go", "description": "The main router test suite"}
+        ]
+      }
+    },
+    {
+      "id": "get-started",
+      "title": "Get Started",
+      "durationSeconds": 12,
+      "narration": "Add chi with go get, run the hello-world example, and run the tests with make test.",
+      "content": {
+        "install": ["go get -u github.com/go-chi/chi/v5"],
+        "run": ["go run ./_examples/hello-world"],
+        "test": ["make test"],
+        "contribute": "See CONTRIBUTING.md"
+      }
+    },
+    {
+      "id": "changes",
+      "title": "Where to Start",
+      "durationSeconds": 26,
+      "narration": "A new middleware is one file in the middleware package, shaped like request_id.go. Path matching lives in findRoute in tree.go, with tree_test.go beside it. Custom HTTP methods are added with RegisterMethod. Mounting behaviour lives in Mount and nextRoutePath in mux.go.",
+      "content": {
+        "items": [
+          {
+            "goal": "Write a middleware",
+            "path": "middleware/request_id.go",
+            "hint": "Copy its shape: take next, return a handler"
+          },
+          {
+            "goal": "Change how paths match",
+            "path": "tree.go",
+            "hint": "findRoute and patNextSegment; test in tree_test.go"
+          },
+          {"goal": "Support a custom method", "path": "tree.go", "hint": "Call chi.RegisterMethod at startup"},
+          {"goal": "Change sub-router mounting", "path": "mux.go", "hint": "Mount, Route and nextRoutePath"}
+        ]
+      }
+    }
+  ]
+}

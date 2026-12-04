@@ -1,0 +1,189 @@
+{
+  "version": 1,
+  "repo": {"name": "Hansa", "tagline": "Vendor ordering, admin approval and demand forecasts in one app"},
+  "settings": {
+    "targetSeconds": 90,
+    "mode": "quick",
+    "captions": true,
+    "narration": true,
+    "theme": {
+      "mode": "light",
+      "background": ["#eef0ea", "#faf7f2", "#f5eee7"],
+      "glow": ["#0f6e561f", "#993c1d19"],
+      "surface": "#ffffff",
+      "text": "#1c1b17",
+      "muted": "#55503f",
+      "palette": ["#0f6e56", "#993c1d", "#185fa5", "#965e13", "#993556"],
+      "accent": "#0f6e56",
+      "onAccent": "#ffffff"
+    }
+  },
+  "sections": [
+    {
+      "id": "overview",
+      "title": "Overview",
+      "durationSeconds": 10,
+      "narration": "Hansa lets shops order stock from one supplier, while an admin approves orders and plans stock with forecasts. Let's follow one order through the code.",
+      "content": {
+        "summary": "A B2B ordering platform: vendors order from a live catalog, an admin approves, and forecasts guide restocking.",
+        "problem": "Orders, approvals, invoices and stock planning usually live in spreadsheets and email.",
+        "audience": "Developers joining the project, or anyone reading a FastAPI and Next.js codebase",
+        "facts": [
+          {"value": "9", "label": "API routers"},
+          {"value": "23", "label": "pages"},
+          {"value": "57k", "label": "sales records"}
+        ]
+      }
+    },
+    {
+      "id": "tech-stack",
+      "title": "Tech Stack",
+      "durationSeconds": 7,
+      "narration": "A Next.js and React frontend talks to a FastAPI backend. Prophet and XGBoost make the forecasts.",
+      "content": {
+        "groups": [
+          {"label": "Frontend", "items": ["Next.js 16", "React 19", "TypeScript", "Tailwind CSS 4"]},
+          {"label": "Backend", "items": ["FastAPI", "SQLAlchemy 2", "Pydantic v2", "Alembic"]},
+          {"label": "Data", "items": ["PostgreSQL or SQLite", "Redis"]},
+          {"label": "Forecasts and PDFs", "items": ["Prophet", "XGBoost", "ReportLab"]}
+        ]
+      }
+    },
+    {
+      "id": "architecture",
+      "title": "Architecture",
+      "durationSeconds": 17,
+      "narration": "The Next.js app calls the FastAPI routers over REST, with a token on every request. The routers keep orders in the database through SQLAlchemy. A WebSocket hub pushes order events back to every open browser. Forecasts train on a sales dataset and are cached in Redis.",
+      "content": {
+        "nodes": [
+          {
+            "id": "web",
+            "label": "Next.js app",
+            "detail": "admin console and vendor portal",
+            "path": "frontend/src/app/"
+          },
+          {"id": "api", "label": "FastAPI routers", "detail": "orders, auth, vendors, ml", "path": "backend/routers/"},
+          {"id": "db", "label": "Database", "detail": "PostgreSQL or SQLite", "path": "backend/database.py"},
+          {"id": "ws", "label": "WebSocket hub", "detail": "live order events", "path": "backend/routers/ws.py"},
+          {
+            "id": "ml",
+            "label": "Forecasting",
+            "detail": "Prophet and XGBoost",
+            "path": "backend/services/ml_service.py"
+          },
+          {
+            "id": "redis",
+            "label": "Redis cache",
+            "detail": "forecasts and analytics",
+            "path": "backend/services/cache.py"
+          }
+        ],
+        "edges": [
+          {"from": "web", "to": "api", "label": "REST + JWT"},
+          {"from": "api", "to": "db", "label": "SQLAlchemy"},
+          {"from": "api", "to": "ws", "label": "broadcast"},
+          {"from": "api", "to": "ml"},
+          {"from": "ml", "to": "redis", "label": "1 h cache"}
+        ]
+      }
+    },
+    {
+      "id": "how-it-works",
+      "title": "How It Works",
+      "durationSeconds": 30,
+      "narration": "A vendor fills a cart and the page sends it with one call to the orders API. The server looks up every price in its own catalog and ignores the prices the browser sent. It saves the priced items as one JSON snapshot on a pending order. After responding, it broadcasts the new order and clears stale caches. The admin approves all or some items, which re-prices them and makes a PDF invoice.",
+      "content": {
+        "flow": "Placing an order",
+        "steps": [
+          {
+            "label": "Send the cart",
+            "detail": "orders.create(cart)",
+            "why": "One request; the page never decides the price",
+            "code": {"path": "frontend/src/app/vendor/orders/page.tsx", "from": 73, "to": 82, "focus": [76, 78]}
+          },
+          {
+            "label": "Price it on the server",
+            "detail": "_price_items_server_side",
+            "why": "A tampered request can't order at a made-up price",
+            "code": {"path": "backend/routers/orders.py", "from": 27, "to": 38, "focus": [29, 36]}
+          },
+          {
+            "label": "Save a snapshot",
+            "detail": "items stored as JSON",
+            "why": "Order history stays put when catalog prices change",
+            "code": {"path": "backend/routers/orders.py", "from": 66, "to": 80, "focus": [67, 77]}
+          },
+          {
+            "label": "Tell everyone",
+            "detail": "background tasks",
+            "why": "Runs after the response, so the vendor never waits",
+            "code": {"path": "backend/routers/orders.py", "from": 80, "to": 90, "focus": [82, 88]}
+          },
+          {
+            "label": "Approve and invoice",
+            "detail": "PATCH /orders/{id}/approve",
+            "why": "Partial approval is simply fewer items",
+            "code": {"path": "backend/routers/orders.py", "from": 106, "to": 118, "focus": [109, 113]}
+          }
+        ]
+      }
+    },
+    {
+      "id": "design-choices",
+      "title": "Design Choices",
+      "durationSeconds": 13,
+      "narration": "Prices live only on the server, so the browser can't set its own. Line items are kept as a JSON snapshot rather than separate rows. Forecasts are saved per dataset hash, so slow training runs once.",
+      "content": {
+        "choices": [
+          {
+            "choice": "Prices only on the server",
+            "why": "A tampered request can't place an order at a made-up price.",
+            "tradeoff": "Changing a price means editing PRICE_MAPPING in config.py."
+          },
+          {
+            "choice": "Items as a JSON snapshot",
+            "why": "Order history must not change when catalog prices do.",
+            "tradeoff": "Approval re-prices at today's prices, and SQL can't query inside items."
+          },
+          {
+            "choice": "Forecasts keyed by dataset hash",
+            "why": "Prophet and XGBoost train once per dataset, not once per request.",
+            "tradeoff": "New orders don't reach the forecasts; only a new dataset does."
+          }
+        ]
+      }
+    },
+    {
+      "id": "get-started",
+      "title": "Get Started",
+      "durationSeconds": 6,
+      "narration": "Copy the example env file and run docker-compose up, then open port 3000.",
+      "content": {
+        "install": ["cp .env.example .env"],
+        "run": ["docker-compose up --build"],
+        "test": ["cd backend && pytest tests", "cd frontend && npm test"]
+      }
+    },
+    {
+      "id": "changes",
+      "title": "Where to Start",
+      "durationSeconds": 9,
+      "narration": "To change a price, edit the catalog in config.py. New endpoints go in a router file. New vendor pages get a folder under app/vendor.",
+      "content": {
+        "items": [
+          {
+            "goal": "Add a product or change a price",
+            "path": "backend/config.py",
+            "hint": "PRICE_MAPPING is the only catalog the server trusts"
+          },
+          {"goal": "Add an API endpoint", "path": "backend/routers/", "hint": "Then register the router in main.py"},
+          {
+            "goal": "Add a vendor page",
+            "path": "frontend/src/app/vendor/",
+            "hint": "One folder per page; calls go through lib/api.ts"
+          }
+        ]
+      }
+    }
+  ]
+}
