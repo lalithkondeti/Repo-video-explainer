@@ -13,9 +13,9 @@ from conftest import ROOT, SCRIPTS
 import voiceover
 
 
-def test_sentence_split_matches_the_captions():
-    captions = open(os.path.join(ROOT, "assets", "remotion", "src", "Captions.tsx"), encoding="utf-8").read()
-    assert "/" + voiceover.SPLIT.pattern + "/" in captions
+def test_sentence_split_matches_the_video():
+    timing = open(os.path.join(ROOT, "assets", "remotion", "src", "timing.ts"), encoding="utf-8").read()
+    assert "/" + voiceover.SPLIT.pattern + "/" in timing
     assert voiceover.sentences("  Run it: then test.  Done!  ") == ["Run it:", "then test.", "Done!"]
     assert voiceover.sentences("Serves localhost:3000 and v1.2 files.") == ["Serves localhost:3000 and v1.2 files."]
 

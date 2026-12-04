@@ -13,6 +13,9 @@ Chrome for Remotion; if your network blocks that download, pass
 --browser-executable (or set REMOTION_BROWSER_EXECUTABLE) to use a Chrome or
 Chromium that is already installed.
 
+Steps that show code (how-it-works steps with "code") are filled in here with
+the real lines of the file, read from --repo, so the video shows the code as it is.
+
 Narration (settings.narration = true) is spoken by scripts/voiceover.py: Kokoro
 by default (free, local, no key), or OpenAI / ElevenLabs with your own key. If
 the voiceover can't be made, the video is rendered with captions only and a
@@ -40,6 +43,21 @@ from voiceover import DEFAULT_VOICE, make_voiceover  # noqa: E402
 TEMPLATE = os.path.join(HERE, "..", "assets", "remotion")
 DEFAULT_WORKDIR = os.path.join(os.path.expanduser("~"), ".cache", "repo-explainer-video")
 TITLE_SECONDS = 1.5  # keep in sync with TITLE_FRAMES in assets/remotion/src/theme.ts
+CONTENT_START = 1.3  # content fades in 6 frames before the title card ends (SectionFrame.tsx)
+FPS = 30
+SPLIT = re.compile(r"(?<=[.!?;:])\s+")  # keep in sync with assets/remotion/src/timing.ts
+# Sections that show one item at a time, in step with the narration.
+PACED = ("how-it-works", "design-choices")
+# File extension -> Prism language used to colour code (see assets/remotion/src/CodePanel.tsx).
+LANGUAGES = {
+    ".py": "python", ".pyi": "python", ".ts": "typescript", ".mts": "typescript", ".cts": "typescript",
+    ".tsx": "tsx", ".js": "javascript", ".mjs": "javascript", ".cjs": "javascript", ".jsx": "jsx",
+    ".go": "go", ".rs": "rust", ".java": "java", ".kt": "kotlin", ".kts": "kotlin", ".scala": "scala",
+    ".cs": "csharp", ".c": "c", ".h": "c", ".cpp": "cpp", ".cc": "cpp", ".hpp": "cpp", ".rb": "ruby",
+    ".php": "php", ".sh": "bash", ".bash": "bash", ".sql": "sql", ".yml": "yaml", ".yaml": "yaml",
+    ".json": "json", ".swift": "swift", ".dart": "dart", ".ex": "elixir", ".exs": "elixir",
+    ".html": "markup", ".vue": "markup", ".svelte": "markup", ".xml": "markup", ".css": "css", ".scss": "css",
+}
 
 
 def log(msg):
@@ -139,23 +157,82 @@ def add_narration(sb, workdir, tts, voice):
     return voiced
 
 
+def add_code(sb, repo):
+    """Return a copy of sb whose code steps carry their lines and language, read from repo."""
+    filled = copy.deepcopy(sb)
+    for s in filled["sections"]:
+        for step in s["content"].get("steps", []) if s["id"] == "how-it-works" else []:
+            code = step.get("code")
+            if not code:
+                continue
+            if not repo:
+                sys.exit(f"error: step {step['label']!r} shows code from {code['path']}; pass --repo so it can be read")
+            with open(os.path.join(repo, code["path"]), encoding="utf-8") as f:
+                lines = f.read().splitlines()
+            code["lines"] = lines[code["from"] - 1:code["to"]]
+            ext = os.path.splitext(code["path"])[1].lower()
+            if ext in LANGUAGES:
+                code["language"] = LANGUAGES[ext]
+    return filled
+
+
+def item_starts(section, n):
+    """Seconds into the section at which each of n paced items appears.
+    Mirrors sentenceBeats() and itemStarts() in assets/remotion/src/timing.ts."""
+    parts = [p for p in SPLIT.split(section["narration"].strip()) if p]
+    times = section.get("sentenceTimes")
+    if times and len(times) == len(parts):
+        beats = [(t[0], times[k + 1][0] if k + 1 < len(times) else t[1] + 0.3) for k, t in enumerate(times)]
+    else:
+        span = section["durationSeconds"] - CONTENT_START - 4 / FPS
+        words = [len(p.split()) for p in parts]
+        total = sum(words) or 1
+        beats = [(CONTENT_START + span * sum(words[:k]) / total, CONTENT_START + span * sum(words[:k + 1]) / total)
+                 for k in range(len(parts))]
+    count = len(beats)
+    out = []
+    for i in range(n):
+        if count >= n:
+            at = beats[min(count - 1, math.floor(i * count / n + 0.5))][0]
+        else:
+            x = i * count / n
+            k = math.floor(x)
+            at = beats[k][0] + (x - k) * (beats[k][1] - beats[k][0])
+        out.append(max(CONTENT_START, at))
+    out[0] = CONTENT_START
+    return out
+
+
+def still_times(section):
+    """When to take stills of a section: one per item for paced sections (late in each item,
+    after it has settled), otherwise one 90% into the content (after every item has appeared)."""
+    d = section["durationSeconds"]
+    items = {"how-it-works": "steps", "design-choices": "choices"}.get(section["id"])
+    if not items:
+        return [TITLE_SECONDS + (d - TITLE_SECONDS) * 0.9]
+    starts = item_starts(section, len(section["content"][items])) + [d]
+    return [starts[k] + (starts[k + 1] - starts[k]) * 0.85 for k in range(len(starts) - 1)]
+
+
 def extract_frames(video, sb, frames_dir, workdir):
-    """Save one still per section, 90% into its content (after every item has appeared)."""
+    """Save stills of every section (one per step for paced sections) and a contact sheet."""
     shutil.rmtree(frames_dir, ignore_errors=True)
     os.makedirs(frames_dir)
     t = 0.0
     paths = []
     for i, s in enumerate(sb["sections"]):
-        d = s["durationSeconds"]
-        at = t + TITLE_SECONDS + (d - TITLE_SECONDS) * 0.9
-        path = os.path.join(frames_dir, f"{i + 1:02d}-{s['id']}.png")
-        run([npx(), "remotion", "ffmpeg", "-v", "error", "-y", "-ss", f"{at:.2f}", "-i", video,
-             "-frames:v", "1", path], workdir, capture=True)
-        paths.append(path)
-        t += d
+        times = still_times(s)
+        for k, at in enumerate(times):
+            suffix = f"-{k + 1}" if len(times) > 1 else ""
+            path = os.path.join(frames_dir, f"{i + 1:02d}-{s['id']}{suffix}.png")
+            run([npx(), "remotion", "ffmpeg", "-v", "error", "-y", "-ss", f"{t + at:.2f}", "-i", video,
+                 "-frames:v", "1", path], workdir, capture=True)
+            paths.append(path)
+        t += s["durationSeconds"]
     if len(paths) > 1:
         theme = sb["settings"].get("theme") or DEFAULT_THEME
-        paths.append(contact_sheet(paths, os.path.join(frames_dir, "contact-sheet.png"), workdir, theme))
+        cols = 3 if len(paths) <= 12 else 4
+        paths.append(contact_sheet(paths, os.path.join(frames_dir, "contact-sheet.png"), workdir, theme, cols=cols))
     return paths
 
 
@@ -214,7 +291,7 @@ def main():
     ap.add_argument("storyboard")
     ap.add_argument("-o", "--output", help="MP4 path (default: out/<repo-name>-explainer.mp4)")
     ap.add_argument("--repo", help="repo root, to check that every path shown exists")
-    ap.add_argument("--frames", action="store_true", help="also save one PNG per section next to the MP4")
+    ap.add_argument("--frames", action="store_true", help="also save stills (per section, step and design choice) and a contact sheet next to the MP4")
     ap.add_argument("--workdir", default=DEFAULT_WORKDIR, help=f"render work directory (default: {DEFAULT_WORKDIR})")
     ap.add_argument("--tts", choices=sorted(DEFAULT_VOICE), default="kokoro",
                     help="voice provider when settings.narration is on (default: kokoro, free and local)")
@@ -244,6 +321,7 @@ def main():
             print(f"error: --browser-executable {args.browser_executable} is not a file")
             return 1
 
+    sb = add_code(sb, args.repo)
     check_node()
     prepare_workdir(workdir)
     if sb["settings"].get("narration"):

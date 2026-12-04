@@ -5,9 +5,10 @@ Usage:
     python validate_storyboard.py storyboard.json [--repo PATH]
 
 Checks the storyboard against references/storyboard.schema.json, then checks
-what a schema cannot express: section order, diagram edges, total length,
-narration pace, theme contrast and (with --repo) that every path shown exists
-in the repo.
+what a schema cannot express: section order, the limits of the quick and deep
+modes, diagram edges, total length, narration pace, caption length, theme
+contrast and (with --repo) that every path shown exists in the repo and every
+code excerpt is inside its file.
 Exit code 0 = valid, 1 = invalid. Standard library only.
 """
 import argparse
@@ -20,10 +21,19 @@ import ui_theme
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCHEMA_PATH = os.path.join(HERE, "..", "references", "storyboard.schema.json")
-SECTION_ORDER = ["overview", "tech-stack", "architecture", "key-concepts", "how-it-works",
-                 "structure", "highlights", "get-started"]
+SECTION_ORDER = ["overview", "tech-stack", "architecture", "data-model", "key-concepts", "how-it-works",
+                 "design-choices", "structure", "highlights", "get-started", "changes"]
 MAX_WORDS_PER_SECOND = 2.8
 DURATION_TOLERANCE = 0.10
+# Limits of each mode: target length, longest section, traced flows, steps per flow, sections.
+MODES = {
+    "quick": {"target": (30, 180), "section": 40, "flows": 1, "steps": 6, "sections": 9},
+    "deep": {"target": (240, 600), "section": 120, "flows": 3, "steps": 8, "sections": 14},
+}
+CAPTION_WORDS = 24  # a caption shows one whole sentence, in at most two lines
+CAPTION_CHARS = 150
+CODE_LINES = 16  # most lines one code excerpt may show (12 or fewer read best)
+SPLIT = re.compile(r"(?<=[.!?;:])\s+")  # keep in sync with scripts/voiceover.py
 
 TYPES = {"object": dict, "array": list, "string": str, "boolean": bool, "null": type(None)}
 
@@ -44,7 +54,11 @@ def check(schema, value, where, root, errors):
         errors.append(f"{where}: must be {json.dumps(schema['const'])}")
         return
     t = schema.get("type")
-    if t == "number":
+    if t == "integer":
+        if isinstance(value, bool) or not isinstance(value, int):
+            errors.append(f"{where}: must be a whole number")
+            return
+    elif t == "number":
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             errors.append(f"{where}: must be a number")
             return
@@ -106,44 +120,72 @@ def check_one_of(options, value, where, root, errors):
 
 def semantic_checks(sb, repo, errors):
     sections = sb["sections"]
+    settings = sb["settings"]
+    mode = settings.get("mode", "quick")
+    limits = MODES[mode]
     ids = [s["id"] for s in sections]
-    if len(set(ids)) != len(ids):
-        errors.append("sections: each section id may appear only once")
+    flows = ids.count("how-it-works")
+    if len(set(ids)) + max(0, flows - 1) != len(ids):
+        errors.append("sections: each section id may appear only once (how-it-works may repeat in a deep video)")
+    if flows > limits["flows"]:
+        errors.append(f"sections: a {mode} video traces at most {limits['flows']} flow(s) (has {flows} how-it-works sections)")
     order = [SECTION_ORDER.index(i) for i in ids if i in SECTION_ORDER]
     if order != sorted(order):
         errors.append(f"sections: must follow this order: {', '.join(i for i in SECTION_ORDER if i in ids)}")
+    if len(sections) > limits["sections"]:
+        errors.append(f"sections: a {mode} video has at most {limits['sections']} sections (has {len(sections)})")
 
     total = sum(s["durationSeconds"] for s in sections)
-    target = sb["settings"]["targetSeconds"]
+    target = settings["targetSeconds"]
+    lo, hi = limits["target"]
+    if not lo <= target <= hi:
+        errors.append(f"settings.targetSeconds: a {mode} video is {lo}-{hi}s long (got {target:g}s)"
+                      + ("; set settings.mode to \"deep\" for a longer video" if mode == "quick" and target > hi else ""))
     if abs(total - target) > target * DURATION_TOLERANCE:
         errors.append(f"sections: durations add up to {total:g}s but targetSeconds is {target:g}s "
                       f"(must be within {int(DURATION_TOLERANCE * 100)}%)")
 
     for i, s in enumerate(sections):
+        where = f"sections[{i}] ({s['id']})"
+        if s["durationSeconds"] > limits["section"]:
+            errors.append(f"{where}: {s['durationSeconds']:g}s is longer than the {limits['section']}s a {mode} video allows per section")
         words = len(s["narration"].split())
         limit = int(s["durationSeconds"] * MAX_WORDS_PER_SECOND)
         if words > limit:
-            errors.append(f"sections[{i}] ({s['id']}): narration has {words} words; "
+            errors.append(f"{where}: narration has {words} words; "
                           f"{s['durationSeconds']:g}s allows at most {limit}")
+        if settings.get("captions", True):
+            for sentence in SPLIT.split(s["narration"].strip()):
+                if len(sentence.split()) > CAPTION_WORDS or len(sentence) > CAPTION_CHARS:
+                    errors.append(f"{where}: sentence too long for a caption ({len(sentence.split())} words, "
+                                  f"{len(sentence)} characters; max {CAPTION_WORDS} words, {CAPTION_CHARS} characters): "
+                                  f"{sentence[:60]!r}... Split it.")
         c = s["content"]
-        if s["id"] == "architecture":
-            node_ids = [n["id"] for n in c["nodes"]]
+        if s["id"] in ("architecture", "data-model"):
+            key, rel, one = ("nodes", "edges", "node") if s["id"] == "architecture" else ("entities", "relations", "entity")
+            node_ids = [n["id"] for n in c[key]]
             if len(set(node_ids)) != len(node_ids):
-                errors.append(f"sections[{i}].content.nodes: node ids must be unique")
+                errors.append(f"sections[{i}].content.{key}: {one} ids must be unique")
             seen = set()
-            for j, e in enumerate(c["edges"]):
+            for j, e in enumerate(c[rel]):
                 for end in ("from", "to"):
                     if e[end] not in node_ids:
-                        errors.append(f"sections[{i}].content.edges[{j}].{end}: {e[end]!r} is not a node id")
+                        errors.append(f"sections[{i}].content.{rel}[{j}].{end}: {e[end]!r} is not a{'n' if one == 'entity' else ''} {one} id")
                 if e["from"] == e["to"]:
-                    errors.append(f"sections[{i}].content.edges[{j}]: an edge cannot point to itself")
+                    errors.append(f"sections[{i}].content.{rel}[{j}]: cannot point to itself")
                 if (e["from"], e["to"]) in seen:
-                    errors.append(f"sections[{i}].content.edges[{j}]: duplicate edge")
+                    errors.append(f"sections[{i}].content.{rel}[{j}]: duplicate {rel[:-1]}")
                 seen.add((e["from"], e["to"]))
+        if s["id"] == "how-it-works":
+            if len(c["steps"]) > limits["steps"]:
+                errors.append(f"sections[{i}].content.steps: a {mode} video shows at most {limits['steps']} steps per flow")
+            for j, step in enumerate(c["steps"]):
+                if step.get("code"):
+                    check_code(step["code"], f"sections[{i}].content.steps[{j}].code", repo, errors)
         if s["id"] == "get-started" and not any(c.get(k) for k in ("install", "run", "test")):
             errors.append(f"sections[{i}].content: give at least one install, run or test command")
 
-    theme = sb["settings"].get("theme")
+    theme = settings.get("theme")
     for problem in ui_theme.problems(theme) if theme else []:
         errors.append(f"settings.theme: {problem}")
 
@@ -153,17 +195,53 @@ def semantic_checks(sb, repo, errors):
                 errors.append(f"{where}: {path!r} does not exist in {repo} (use a real path from the analysis)")
 
 
+def check_code(code, where, repo, errors):
+    """The line range must be sensible, and (with repo) inside a text file that exists."""
+    first, last = code["from"], code["to"]
+    if last < first:
+        errors.append(f"{where}: 'to' ({last}) is before 'from' ({first})")
+        return
+    if last - first + 1 > CODE_LINES:
+        errors.append(f"{where}: {last - first + 1} lines; show at most {CODE_LINES} (pick the lines that matter)")
+    focus = code.get("focus")
+    if focus and not (first <= focus[0] <= focus[1] <= last):
+        errors.append(f"{where}.focus: {focus} must be inside {first}-{last}, first line first")
+    if not repo:
+        return
+    lines = read_lines(os.path.join(repo, code["path"]))
+    if lines is None:
+        return  # the path check reports a missing file
+    if lines is False:
+        errors.append(f"{where}: {code['path']!r} is not a text file")
+    elif last > len(lines):
+        errors.append(f"{where}: {code['path']!r} has {len(lines)} lines; {first}-{last} is past the end")
+    elif not any(line.strip() for line in lines[first - 1:last]):
+        errors.append(f"{where}: lines {first}-{last} of {code['path']!r} are blank")
+
+
+def read_lines(path):
+    """Lines of a UTF-8 text file; None if it doesn't exist, False if it isn't text."""
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except (UnicodeDecodeError, OSError):
+        return False
+    return False if "\0" in text else text.splitlines()
+
+
 def shown_paths(sections):
+    keys = {"architecture": [("nodes", "path")], "data-model": [("entities", "path")],
+            "how-it-works": [("steps", "path")], "structure": [("entries", "path")], "changes": [("items", "path")]}
     for i, s in enumerate(sections):
         c = s["content"]
-        items = {"architecture": ("nodes", "path"), "how-it-works": ("steps", "path"),
-                 "structure": ("entries", "path")}.get(s["id"])
-        if not items:
-            continue
-        key, field = items
-        for j, item in enumerate(c.get(key, [])):
-            if item.get(field):
-                yield f"sections[{i}].content.{key}[{j}].{field}", item[field]
+        for key, field in keys.get(s["id"], []):
+            for j, item in enumerate(c.get(key, [])):
+                if item.get(field):
+                    yield f"sections[{i}].content.{key}[{j}].{field}", item[field]
+                if item.get("code"):
+                    yield f"sections[{i}].content.{key}[{j}].code.path", item["code"]["path"]
 
 
 def validate(storyboard, repo=None):
@@ -198,7 +276,7 @@ def main():
             print(f"  - {e}")
         return 1
     total = sum(s["durationSeconds"] for s in sb["sections"])
-    print(f"OK: {len(sb['sections'])} sections ({', '.join(s['id'] for s in sb['sections'])}), {total:g}s")
+    print(f"OK: {sb['settings'].get('mode', 'quick')} video, {len(sb['sections'])} sections ({', '.join(s['id'] for s in sb['sections'])}), {total:g}s")
     return 0
 
 

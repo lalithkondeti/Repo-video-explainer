@@ -11,8 +11,8 @@ export const Video: React.FC<Storyboard> = ({ repo, settings, sections }) => {
       <AbsoluteFill style={{ background: look.background, color: look.colors.text, fontFamily: fonts.sans }}>
         <Series>
           {sections.map((section, i) => (
-            <Series.Sequence key={section.id} name={section.title} durationInFrames={toFrames(section.durationSeconds)}>
-              <SectionFrame section={section} index={i} sections={sections} repo={repo} captions={settings.captions !== false} />
+            <Series.Sequence key={i} name={section.title} durationInFrames={toFrames(section.durationSeconds)}>
+              <SectionFrame section={section} index={i} sections={sections} repo={repo} captions={settings.captions !== false} deep={settings.mode === "deep"} />
             </Series.Sequence>
           ))}
         </Series>

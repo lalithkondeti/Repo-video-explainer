@@ -1,67 +1,42 @@
 import React from "react";
-import { useCurrentFrame, useVideoConfig } from "remotion";
+import { interpolate, useCurrentFrame } from "remotion";
+import { sentences } from "./timing";
 import { useLook } from "./theme";
+import type { Beat } from "./types";
 
-/** Split a sentence into caption lines of at most 11 words. */
-function lines(sentence: string): string[] {
-  const words = sentence.split(/\s+/).filter(Boolean);
-  const size = Math.ceil(words.length / Math.max(1, Math.ceil(words.length / 11)));
-  const out: string[] = [];
-  for (let i = 0; i < words.length; i += size) out.push(words.slice(i, i + size).join(" "));
-  return out;
-}
-
-const wordCount = (s: string) => s.split(/\s+/).filter(Boolean).length;
+/** Height kept free at the bottom of the frame for captions. */
+export const CAPTION_SPACE = 220;
 
 /**
- * Shows the caption line being spoken. With `times` (start and end of each spoken
- * sentence, in seconds, from scripts/voiceover.py) a sentence's lines share its own
- * time; without them, lines share `frames` by word count.
+ * Shows the whole sentence being spoken (up to two lines), switching when the
+ * narration moves to the next sentence. `beats` come from sentenceBeats().
  */
-export const Captions: React.FC<{ text: string; frames: number; times?: number[][] }> = ({ text, frames, times }) => {
+export const Captions: React.FC<{ text: string; beats: Beat[] }> = ({ text, beats }) => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
   const { colors } = useLook();
-  const sentences = text.trim().split(/(?<=[.!?;:])\s+/); // keep in sync with scripts/voiceover.py
-  const timed = times && times.length === sentences.length ? times : null;
-  const total = sentences.reduce((n, s) => n + wordCount(s), 0) || 1;
-  let acc = 0;
-  let current: string | null = null;
-  for (let k = 0; k < sentences.length && current === null; k++) {
-    const words = wordCount(sentences[k]);
-    const [from, to] = timed
-      ? [timed[k][0] * fps, (k + 1 < sentences.length ? timed[k + 1][0] : timed[k][1] + 0.3) * fps]
-      : [(acc / total) * frames, ((acc + words) / total) * frames];
-    acc += words;
-    if (frame >= to) continue;
-    const parts = lines(sentences[k]);
-    let done = 0;
-    for (const part of parts) {
-      done += wordCount(part);
-      if (frame < from + ((to - from) * done) / Math.max(1, words)) {
-        current = part;
-        break;
-      }
-    }
-  }
-  if (!current) return null;
+  const parts = sentences(text);
+  const k = beats.findIndex((b) => frame >= b.from && frame < b.to);
+  if (k < 0 || !parts[k]) return null;
+  const opacity = interpolate(frame, [beats[k].from, beats[k].from + 5], [0.35, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   return (
-    <div style={{ position: "absolute", bottom: 56, left: 0, right: 0, display: "flex", justifyContent: "center" }}>
+    <div style={{ position: "absolute", bottom: 48, left: 0, right: 0, display: "flex", justifyContent: "center" }}>
       <div
         style={{
-          maxWidth: 1560,
-          fontSize: 42,
-          lineHeight: 1.35,
+          maxWidth: 1640,
+          fontSize: 40,
+          lineHeight: 1.32,
           fontWeight: 600,
           textAlign: "center",
+          textWrap: "balance",
           color: colors.text,
           background: colors.overlay,
           border: `2px solid ${colors.border}`,
-          padding: "14px 30px",
+          padding: "12px 32px",
           borderRadius: 14,
+          opacity,
         }}
       >
-        {current}
+        {parts[k]}
       </div>
     </div>
   );

@@ -30,7 +30,7 @@ from array import array
 
 RATE = 24000  # every provider is asked for 24 kHz, 16-bit mono PCM
 GAP = 0.25  # pause between sentences, seconds
-SPLIT = re.compile(r"(?<=[.!?;:])\s+")  # keep in sync with Captions.tsx
+SPLIT = re.compile(r"(?<=[.!?;:])\s+")  # keep in sync with assets/remotion/src/timing.ts
 
 DEFAULT_VOICE = {"kokoro": "af_heart", "openai": "alloy", "elevenlabs": "21m00Tcm4TlvDq8ikWAM"}
 KOKORO_PIN = "kokoro-onnx==0.6.1"

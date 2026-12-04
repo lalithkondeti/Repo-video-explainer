@@ -366,3 +366,97 @@ def test_tts_failure_falls_back_to_captions(tmp_path, env):
     assert "WARNING: voiceover failed" in r.stdout
     props = json.loads((env[2] / "props.json").read_text())
     assert all("audio" not in s for s in props["sections"])
+
+
+# --- code excerpts and paced stills ------------------------------------------------------
+
+def code_section(narration="Read the file. Parse it. Print it.", seconds=12.0):
+    return {"id": "how-it-works", "title": "How It Works", "durationSeconds": seconds, "narration": narration,
+            "content": {"flow": "Running", "steps": [
+                {"label": "Read", "code": {"path": "src/app.py", "from": 2, "to": 3, "focus": [2, 2]}},
+                {"label": "Parse"},
+                {"label": "Print", "code": {"path": "web/ui.tsx", "from": 1, "to": 1}}]}}
+
+
+def test_add_code_reads_lines_and_language(make_repo):
+    repo = make_repo({"src/app.py": "import os\ndef main():\n\tprint(os.name)\n", "web/ui.tsx": "export const A = () => <b/>;\n"})
+    sb = minimal_storyboard()
+    sb["sections"].insert(2, code_section())
+    filled = render_py.add_code(sb, repo)
+    steps = filled["sections"][2]["content"]["steps"]
+    assert steps[0]["code"]["lines"] == ["def main():", "\tprint(os.name)"]
+    assert steps[0]["code"]["language"] == "python"
+    assert steps[2]["code"] == {"path": "web/ui.tsx", "from": 1, "to": 1, "lines": ["export const A = () => <b/>;"], "language": "tsx"}
+    assert "code" not in steps[1]
+    assert "lines" not in sb["sections"][2]["content"]["steps"][0]["code"]  # the input is left as it was
+
+
+def test_add_code_needs_the_repo():
+    sb = minimal_storyboard()
+    sb["sections"].insert(2, code_section())
+    with pytest.raises(SystemExit) as e:
+        render_py.add_code(sb, None)
+    assert "pass --repo" in str(e.value)
+
+
+def test_unknown_extension_has_no_language(make_repo):
+    repo = make_repo({"src/app.py": "a\nb\nc\n", "web/ui.tsx": "x\n"})
+    sb = minimal_storyboard()
+    section = code_section()
+    section["content"]["steps"][0]["code"]["path"] = "src/app.weird"
+    sb["sections"].insert(2, section)
+    with open(os.path.join(repo, "src", "app.weird"), "w") as f:
+        f.write("a\nb\nc\n")
+    filled = render_py.add_code(sb, repo)
+    assert "language" not in filled["sections"][2]["content"]["steps"][0]["code"]
+
+
+def test_items_follow_the_sentences_by_word_count():
+    # 3 sentences of 2, 2 and 4 words spread over the content time (12 s - 1.3 s title - 4 frames)
+    s = code_section("One two. Three four. Five six seven eight.")
+    span = 12 - render_py.CONTENT_START - 4 / 30
+    starts = render_py.item_starts(s, 3)
+    assert starts[0] == render_py.CONTENT_START
+    assert starts[1] == pytest.approx(render_py.CONTENT_START + span * 2 / 8)
+    assert starts[2] == pytest.approx(render_py.CONTENT_START + span * 4 / 8)
+
+
+def test_items_follow_the_voice_when_it_is_timed():
+    s = code_section()
+    s["sentenceTimes"] = [[1.3, 3.0], [4.5, 6.0], [7.25, 9.0]]
+    assert render_py.item_starts(s, 3) == [1.3, 4.5, 7.25]
+
+
+def test_fewer_sentences_than_items_share_them_out():
+    # 2 sentences of 2 words each, 3 items: each item gets a third of the time, none is skipped
+    s = code_section("Everything happens. Then ends.")
+    span = 12 - render_py.CONTENT_START - 4 / 30
+    starts = render_py.item_starts(s, 3)
+    assert starts == pytest.approx([render_py.CONTENT_START + span * k / 3 for k in range(3)])
+
+
+def test_one_still_per_step_and_one_per_plain_section():
+    s = code_section()
+    times = render_py.still_times(s)
+    starts = render_py.item_starts(s, 3)
+    assert len(times) == 3
+    ends = starts[1:] + [12.0]
+    for k, t in enumerate(times):
+        assert starts[k] < t < ends[k]
+    overview = minimal_storyboard()["sections"][0]
+    assert render_py.still_times(overview) == [pytest.approx(1.5 + 8.5 * 0.9)]
+
+
+def test_frames_are_named_per_step(tmp_path, env, make_repo):
+    repo = make_repo({"src/app.py": "import os\ndef main():\n    pass\n", "src/db.py": "", "web/ui.tsx": "x\n"})
+    sb = minimal_storyboard()
+    sb["settings"]["targetSeconds"] = 42
+    sb["sections"].insert(2, code_section())
+    r, out = render(tmp_path, env, sb, "--frames", "--repo", repo)
+    assert r.returncode == 0, r.stdout + r.stderr
+    frames = sorted(os.listdir(out.parent / "frames"))
+    assert frames == ["01-overview.png", "02-architecture.png", "03-how-it-works-1.png", "03-how-it-works-2.png",
+                      "03-how-it-works-3.png", "04-get-started.png", "contact-sheet.png"]
+    _, _, work = env
+    props = json.loads((work / "props.json").read_text())
+    assert props["sections"][2]["content"]["steps"][0]["code"]["lines"] == ["def main():", "    pass"]
