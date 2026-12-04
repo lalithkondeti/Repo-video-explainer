@@ -3,16 +3,20 @@
 
 Usage:
     python render.py out/storyboard.json [-o out/NAME-explainer.mp4] [--repo PATH] [--frames]
+                     [--tts kokoro|openai|elevenlabs] [--voice NAME] [--browser-executable PATH]
 
-Steps: validate the storyboard, copy templates/remotion into a cached work
+Steps: validate the storyboard, copy assets/remotion into a cached work
 directory (npm dependencies are installed once), optionally synthesise a
 voiceover, render, then report the real duration of the MP4.
 Needs Python 3.8+ and Node.js 18+. The first render downloads a headless
-Chrome for Remotion.
+Chrome for Remotion; if your network blocks that download, pass
+--browser-executable (or set REMOTION_BROWSER_EXECUTABLE) to use a Chrome or
+Chromium that is already installed.
 
-Narration (settings.narration = true) uses the OpenAI speech API and needs
-OPENAI_API_KEY. Without a key, or if a request fails, the video is rendered
-with captions only and a warning is printed.
+Narration (settings.narration = true) is spoken by scripts/voiceover.py: Kokoro
+by default (free, local, no key), or OpenAI / ElevenLabs with your own key. If
+the voiceover can't be made, the video is rendered with captions only and a
+warning is printed.
 """
 import argparse
 import copy
@@ -22,19 +26,20 @@ import math
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
-import urllib.request
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from validate_storyboard import validate  # noqa: E402
+from ui_theme import DEFAULT as DEFAULT_THEME, from_hex  # noqa: E402
+from voiceover import DEFAULT_VOICE, make_voiceover  # noqa: E402
 
-TEMPLATE = os.path.join(HERE, "..", "templates", "remotion")
+TEMPLATE = os.path.join(HERE, "..", "assets", "remotion")
 DEFAULT_WORKDIR = os.path.join(os.path.expanduser("~"), ".cache", "repo-explainer-video")
-TITLE_SECONDS = 1.5  # keep in sync with TITLE_FRAMES in templates/remotion/src/theme.ts
-TTS_MODEL = "gpt-4o-mini-tts"
-TTS_VOICE = "alloy"
+TITLE_SECONDS = 1.5  # keep in sync with TITLE_FRAMES in assets/remotion/src/theme.ts
 
 
 def log(msg):
@@ -46,6 +51,17 @@ def npx():
     if not exe:
         sys.exit("error: Node.js (npx) not found. Install Node.js 18+ from https://nodejs.org")
     return exe
+
+
+def check_node():
+    """Exit with a clear message unless Node.js 18+ is on PATH."""
+    node = shutil.which("node")
+    if not node:
+        sys.exit("error: Node.js not found. Install Node.js 18+ from https://nodejs.org")
+    version = subprocess.run([node, "--version"], capture_output=True, text=True).stdout.strip()
+    m = re.match(r"v(\d+)", version)
+    if m and int(m.group(1)) < 18:
+        sys.exit(f"error: Node.js {version} is too old; Remotion needs Node.js 18+")
 
 
 def run(cmd, cwd, capture=False):
@@ -76,14 +92,18 @@ def prepare_workdir(workdir):
             with open(path, "rb") as f:
                 digest.update(f.read())
     stamp = os.path.join(workdir, ".deps-stamp")
-    current = open(stamp).read() if os.path.exists(stamp) else ""
+    current = ""
+    if os.path.exists(stamp):
+        with open(stamp) as f:
+            current = f.read()
     if current != digest.hexdigest() or not os.path.isdir(os.path.join(workdir, "node_modules")):
         log("installing Remotion dependencies (first run only)...")
         npm = shutil.which("npm")
         if not npm:
             sys.exit("error: npm not found. Install Node.js 18+ from https://nodejs.org")
         has_lock = os.path.exists(os.path.join(workdir, "package-lock.json"))
-        run([npm, "ci" if has_lock else "install", "--no-audit", "--no-fund"], workdir)
+        # Dev dependencies (TypeScript, type definitions) are only for checking the template.
+        run([npm, "ci" if has_lock else "install", "--omit=dev", "--no-audit", "--no-fund"], workdir)
         with open(stamp, "w") as f:
             f.write(digest.hexdigest())
 
@@ -94,44 +114,28 @@ def media_seconds(path, workdir):
     return float(out.strip().splitlines()[-1])
 
 
-def synthesize(text, path, key):
-    base = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
-    body = json.dumps({"model": TTS_MODEL, "voice": TTS_VOICE, "input": text, "response_format": "mp3"}).encode()
-    req = urllib.request.Request(base + "/audio/speech", data=body, method="POST",
-                                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=120) as resp:
-        data = resp.read()
-    if not data:
-        raise RuntimeError("empty audio response")
-    with open(path, "wb") as f:
-        f.write(data)
-
-
-def add_narration(sb, workdir):
-    """Return a copy of sb with audio fields, or sb unchanged if narration is unavailable."""
-    key = os.environ.get("OPENAI_API_KEY")
-    if not key:
-        log("WARNING: narration is on but OPENAI_API_KEY is not set; rendering with captions only.")
-        return sb
+def add_narration(sb, workdir, tts, voice):
+    """Return a copy of sb with a voiceover per section, or sb unchanged if it can't be made."""
     voiced = copy.deepcopy(sb)
+    sections = voiced["sections"]
+    rels = [f"narration/{i + 1:02d}-{s['id']}.wav" for i, s in enumerate(sections)]
+    log(f"voiceover: {tts}, voice {voice or DEFAULT_VOICE[tts]}, {len(sections)} sections")
     try:
-        for i, s in enumerate(voiced["sections"]):
-            rel = f"narration/{i + 1:02d}-{s['id']}.mp3"
-            path = os.path.join(workdir, "public", rel)
-            log(f"voiceover {i + 1}/{len(voiced['sections'])}: {s['id']}")
-            synthesize(s["narration"], path, key)
-            seconds = media_seconds(path, workdir)
-            s["audio"], s["audioSeconds"] = rel, round(seconds, 2)
-            if seconds + 0.5 > s["durationSeconds"]:
-                longer = math.ceil((seconds + 0.6) * 10) / 10
-                log(f"WARNING: {s['id']} voiceover is {seconds:.1f}s; section extended "
-                    f"from {s['durationSeconds']}s to {longer}s")
-                s["durationSeconds"] = longer
+        results = make_voiceover([s["narration"] for s in sections],
+                                 [os.path.join(workdir, "public", r) for r in rels], tts, voice, workdir)
     except Exception as e:  # any TTS failure falls back to captions only
-        log(f"WARNING: voiceover failed ({e.__class__.__name__}: {e}); rendering with captions only.")
+        log(f"WARNING: voiceover failed ({e}); rendering with captions only.")
         shutil.rmtree(os.path.join(workdir, "public", "narration"), ignore_errors=True)
         os.makedirs(os.path.join(workdir, "public", "narration"))
         return sb
+    for i, s in enumerate(sections):
+        seconds = results[i]["seconds"]
+        s["audio"], s["audioSeconds"], s["sentenceTimes"] = rels[i], seconds, results[i]["times"]
+        if seconds + 0.5 > s["durationSeconds"]:
+            longer = math.ceil((seconds + 0.6) * 10) / 10
+            log(f"WARNING: {s['id']} voiceover is {seconds:.1f}s; section extended "
+                f"from {s['durationSeconds']}s to {longer}s")
+            s["durationSeconds"] = longer
     return voiced
 
 
@@ -149,7 +153,60 @@ def extract_frames(video, sb, frames_dir, workdir):
              "-frames:v", "1", path], workdir, capture=True)
         paths.append(path)
         t += d
+    if len(paths) > 1:
+        theme = sb["settings"].get("theme") or DEFAULT_THEME
+        paths.append(contact_sheet(paths, os.path.join(frames_dir, "contact-sheet.png"), workdir, theme))
     return paths
+
+
+def contact_sheet(frames, path, workdir, theme=None, cols=3, w=640, h=360):
+    """Tile the section stills into one PNG, so a single look shows the whole video,
+    with a strip of the theme's colours underneath (background, surface, text, muted, palette).
+
+    Remotion's bundled ffmpeg has no tiling filters, so ffmpeg only scales each still
+    to raw RGB and the grid is assembled and written as a PNG here (standard library)."""
+    rows = -(-len(frames) // cols)
+    strip = 72 if theme else 0
+    # empty cells (fewer sections than the grid holds) take the video's own background colour
+    fill = bytes(round(c * 255) for c in from_hex(theme["background"][1])) if theme else b"\0\0\0"
+    canvas = bytearray(fill * (cols * w * (rows * h + strip)))
+    for i, frame in enumerate(frames):
+        result = subprocess.run([npx(), "remotion", "ffmpeg", "-v", "error", "-i", frame, "-vf", f"scale={w}:{h}",
+                                 "-f", "image2pipe", "-c:v", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], cwd=workdir, capture_output=True)
+        if result.returncode != 0 or len(result.stdout) != w * h * 3:
+            sys.exit(f"error: could not read {frame} for the contact sheet")
+        x0, y0 = (i % cols) * w, (i // cols) * h
+        for y in range(h):
+            start = ((y0 + y) * cols * w + x0) * 3
+            canvas[start:start + w * 3] = result.stdout[y * w * 3:(y + 1) * w * 3]
+    if theme:  # swatches on a mid-grey band, so both very dark and very light colours show
+        swatches = [theme["background"][1], theme["surface"], theme["text"], theme["muted"]] + theme["palette"]
+        width, pad = cols * w, 12
+        size = (width - pad * (len(swatches) + 1)) // len(swatches)
+        grey = b"\x80\x80\x80" * width
+        row = bytearray(grey)
+        for k, color in enumerate(swatches):
+            x = pad + k * (size + pad)
+            row[x * 3:(x + size) * 3] = bytes(round(c * 255) for c in from_hex(color)) * size
+        for y in range(strip):
+            line = row if pad <= y < strip - pad else grey
+            start = (rows * h + y) * width * 3
+            canvas[start:start + width * 3] = line
+    write_png(path, cols * w, rows * h + strip, canvas)
+    return path
+
+
+def write_png(path, width, height, rgb):
+    """Write 8-bit RGB pixels as a PNG file."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    stride = width * 3
+    raw = b"".join(b"\0" + bytes(rgb[y * stride:(y + 1) * stride]) for y in range(height))
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n")
+        f.write(chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)))
+        f.write(chunk(b"IDAT", zlib.compress(raw, 6)))
+        f.write(chunk(b"IEND", b""))
 
 
 def main():
@@ -159,6 +216,12 @@ def main():
     ap.add_argument("--repo", help="repo root, to check that every path shown exists")
     ap.add_argument("--frames", action="store_true", help="also save one PNG per section next to the MP4")
     ap.add_argument("--workdir", default=DEFAULT_WORKDIR, help=f"render work directory (default: {DEFAULT_WORKDIR})")
+    ap.add_argument("--tts", choices=sorted(DEFAULT_VOICE), default="kokoro",
+                    help="voice provider when settings.narration is on (default: kokoro, free and local)")
+    ap.add_argument("--voice", help="voice for --tts (default: %s)" % ", ".join(f"{k} {v}" for k, v in DEFAULT_VOICE.items()))
+    ap.add_argument("--browser-executable", default=os.environ.get("REMOTION_BROWSER_EXECUTABLE"),
+                    help="use this Chrome/Chromium instead of downloading one "
+                         "(default: $REMOTION_BROWSER_EXECUTABLE)")
     args = ap.parse_args()
 
     with open(args.storyboard, encoding="utf-8") as f:
@@ -174,16 +237,27 @@ def main():
     output = os.path.abspath(args.output or os.path.join("out", f"{slug}-explainer.mp4"))
     os.makedirs(os.path.dirname(output), exist_ok=True)
     workdir = os.path.abspath(args.workdir)
+    browser = None
+    if args.browser_executable:
+        browser = os.path.abspath(os.path.expanduser(args.browser_executable))
+        if not os.path.isfile(browser):
+            print(f"error: --browser-executable {args.browser_executable} is not a file")
+            return 1
 
+    check_node()
     prepare_workdir(workdir)
     if sb["settings"].get("narration"):
-        sb = add_narration(sb, workdir)
+        sb = add_narration(sb, workdir, args.tts, args.voice)
     props = os.path.join(workdir, "props.json")
     with open(props, "w", encoding="utf-8") as f:
         json.dump(sb, f, ensure_ascii=False)
 
     log(f"rendering {len(sb['sections'])} sections -> {output}")
-    run([npx(), "remotion", "render", "src/index.ts", "RepoExplainer", output, f"--props={props}"], workdir)
+    cmd = [npx(), "remotion", "render", "src/index.ts", "RepoExplainer", output, f"--props={props}",
+           "--image-format=png", "--color-space=bt709"]  # bt709 keeps colors bright in players
+    if browser:
+        cmd.append(f"--browser-executable={browser}")
+    run(cmd, workdir)
 
     seconds = media_seconds(output, workdir)
     log(f"done: {output} ({seconds:.1f}s, target {sb['settings']['targetSeconds']}s)")

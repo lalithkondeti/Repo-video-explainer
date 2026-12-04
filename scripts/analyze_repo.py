@@ -7,7 +7,7 @@ Usage:
 Standard library only (Python 3.8+; TOML manifests are parsed only on 3.11+).
 The output describes languages, manifests, frameworks, infrastructure, entry
 points, a module dependency graph, a folder tree, the README and run/test
-commands. Every path in the output is relative to the repo root, with "/".
+commands, and the colours of the project's own UI (see ui_theme.py). Every path in the output is relative to the repo root, with "/".
 """
 import argparse
 import json
@@ -17,6 +17,8 @@ import stat
 import subprocess
 import sys
 from collections import Counter, defaultdict
+
+import ui_theme
 
 try:
     import tomllib
@@ -128,7 +130,10 @@ TEST_FILE_RE = re.compile(
     r"(^test_.*\.py$|.*_test\.py$|.*_test\.go$|.*\.(test|spec)\.[cm]?[jt]sx?$|.*Tests?\.(java|kt|cs)$|.*_spec\.rb$)")
 JS_EXTS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".vue", ".svelte"]
 
-PY_IMPORT = re.compile(r"^[ \t]*(?:from[ \t]+(\.*[\w.]*)[ \t]+import\b|import[ \t]+([\w.]+(?:[ \t]*,[ \t]*[\w.]+)*))", re.M)
+# Groups: 1 = "from" module, 2 = names after "import (" ... ")", 3 = names after a plain
+# "from ... import", 4 = modules of an "import a, b" statement.
+PY_IMPORT = re.compile(r"^[ \t]*(?:from[ \t]+(\.*[\w.]*)[ \t]+import[ \t]*(?:\(([\w\s,]*)\)|([\w \t,]*))"
+                       r"|import[ \t]+([\w.]+(?:[ \t]*,[ \t]*[\w.]+)*))", re.M)
 JS_IMPORT = re.compile(r"""(?:import|export)\s[^'";]*?\sfrom\s*['"]([^'"]+)['"]|\bimport\s*\(?\s*['"]([^'"]+)['"]|\brequire\s*\(\s*['"]([^'"]+)['"]""")
 GO_IMPORT_BLOCK = re.compile(r"^import\s*\(([^)]*)\)", re.M)
 GO_IMPORT_ONE = re.compile(r'^import\s+(?:[\w.]+\s+)?"([^"]+)"', re.M)
@@ -297,7 +302,7 @@ def parse_manifest(root, rel, warnings):
         if m:
             info["name"] = m.group(1)
         for block in re.findall(r"^require\s*\(([^)]*)\)", text, re.M):
-            deps += [l.split()[0] for l in block.splitlines() if l.strip() and not l.strip().startswith("//")]
+            deps += [ln.split()[0] for ln in block.splitlines() if ln.strip() and not ln.strip().startswith("//")]
         deps += re.findall(r"^require[ \t]+([^\s(]\S*)[ \t]+\S+", text, re.M)
     elif name == "Cargo.toml":
         data = load_toml(root, rel, warnings)
@@ -403,7 +408,10 @@ def partition_modules(code):
     if not code:
         return []
     modules = [(".", "dir", sorted(code))]
-    size = lambda m: sum(code[f] for f in m[2])
+
+    def size(m):
+        return sum(code[f] for f in m[2])
+
     threshold = sum(code.values()) / 8
     for _ in range(200):
         modules.sort(key=lambda m: -size(m))
@@ -554,6 +562,13 @@ class Resolver:
                     return pdir + "/" if pdir else None
             return None
         if lang == "Python":
+            if ":" in spec:  # "from base import name": prefer the submodule base.name
+                base, name = spec.split(":", 1)
+                sub = base + name if base.endswith(".") else f"{base}.{name}"
+                hit = self.resolve(importer, lang, sub)
+                if hit and hit != "/" and (not base.startswith(".") or hit != self.resolve(importer, lang, base)):
+                    return hit
+                spec = base
             if spec.startswith("."):
                 dots = len(spec) - len(spec.lstrip("."))
                 base = d.split("/") if d else []
@@ -601,9 +616,12 @@ class Resolver:
 def extract_imports(lang, text):
     if lang == "Python":
         out = []
-        for frm, imp in PY_IMPORT.findall(text):
+        for frm, paren_names, names, imp in PY_IMPORT.findall(text):
             if frm:
-                out.append(frm)
+                # "from pkg import a, b": a and b may be submodules, so keep the names
+                # ("pkg:a"); resolve() tries pkg.a first and falls back to pkg.
+                listed = [n.split()[0] for n in (paren_names or names).split(",") if n.strip()]
+                out += [f"{frm}:{n}" for n in listed] or [frm]
             else:
                 out += [s.strip() for s in imp.split(",")]
         return out
@@ -640,7 +658,7 @@ def build_modules(root, files, code, manifests, warnings):
                         "path": key if kind == "file" else (key[:-1] or ".") if kind == "rest"
                         else ("." if key == "." else key + "/"),
                         "files": len(mfiles), "bytes": sum(code[f] for f in mfiles),
-                        "languages": [l for l, _ in langs.most_common(3)]})
+                        "languages": [lang for lang, _ in langs.most_common(3)]})
     dirs = dir_index(file_module)
 
     code_list = sorted(code)
@@ -722,6 +740,12 @@ CMD_LANGS = {"", "bash", "sh", "shell", "console", "zsh", "shell-session", "sh-s
              "powershell", "pwsh", "ps1", "cmd", "bat", "terminal"}
 
 
+# A folder tree drawn in a code block ("├── src/  # app code") is not a command.
+TREE_CHARS = set("│├└┌┐┘┬┴┼─|`")
+# "npm run dev   # starts on :3000" -> "npm run dev"
+TRAILING_COMMENT = re.compile(r"\s{2,}#.*$")
+
+
 def classify(cmd):
     c = " " + cmd.lower() + " "
     if re.search(r"\b(pytest|tox|nox|jest|vitest|rspec|ctest|phpunit|mocha|playwright test)\b", c) or \
@@ -745,15 +769,16 @@ def readme_commands(root, rel):
         if lang not in CMD_LANGS:
             continue
         prompt_only = lang in ("console", "shell-session", "sh-session", "terminal") or \
-            any(l.lstrip().startswith("$ ") for l in body.splitlines())
+            any(ln.lstrip().startswith("$ ") for ln in body.splitlines())
         for line in body.splitlines():
             s = line.strip()
             if prompt_only:
                 if not s.startswith("$ "):
                     continue
                 s = s[2:].strip()
-            if not s or s.startswith(("#", "//", "REM ")) or len(s) > 120:
+            if not s or s.startswith(("#", "//", "REM ")) or s[0] in TREE_CHARS or len(s) > 120:
                 continue
+            s = TRAILING_COMMENT.sub("", s)
             kind = classify(s)
             if kind:
                 out.append((kind, s))
@@ -891,8 +916,8 @@ def analyze(root):
         lang_bytes[language_of(f)] += s
         lang_files[language_of(f)] += 1
     total = sum(lang_bytes.values()) or 1
-    languages = [{"name": l, "files": lang_files[l], "bytes": b, "percent": round(100 * b / total, 1)}
-                 for l, b in lang_bytes.most_common()]
+    languages = [{"name": lang, "files": lang_files[lang], "bytes": b, "percent": round(100 * b / total, 1)}
+                 for lang, b in lang_bytes.most_common()]
     if not code:
         warnings.append("No source code files recognised")
 
@@ -927,6 +952,11 @@ def analyze(root):
         description = readme.get("summary")
     name = next((m["name"] for m in manifests if "/" not in m["path"] and m.get("name")), None)
     tree, tree_truncated = build_tree(files)
+    try:
+        theme = ui_theme.repo_theme(root, files)
+    except Exception as e:  # colours are a nicety: never fail the analysis over them
+        theme = None
+        warnings.append(f"Could not read the UI colours ({e}); the video uses the default theme")
 
     return {
         "schemaVersion": 1,
@@ -951,6 +981,7 @@ def analyze(root):
         "tests": {"files": len(test_files), "dirs": test_dirs[:10], "examples": test_files[:5]},
         "contributing": contributing[0] if contributing else None,
         "license": licenses[0] if licenses else None,
+        "theme": theme,
         "warnings": warnings,
     }
 

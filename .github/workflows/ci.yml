@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  python:
+    name: Lint and test (Python ${{ matrix.python }})
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.8", "3.13"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: pip install pytest jsonschema pyyaml ruff
+      - run: ruff check --select E,F,W,B --line-length 160 scripts tests
+      - run: python -m pytest -v
+
+  typecheck:
+    name: Type-check the Remotion template
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: assets/remotion
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+
+  voice:
+    name: Speak a sample with Kokoro (free local voice)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: First run (sets up Kokoro and downloads the model)
+        run: python scripts/voiceover.py --say "Hello. This is the repo explainer voice." -o out/first.wav
+      - name: Second run (reuses the cache) and a British voice
+        run: python scripts/voiceover.py --say "Cheers, and one more sentence." --voice bm_george -o out/second.wav
+      - name: Check the audio
+        run: |
+          python - <<'PY'
+          import wave
+          for name in ("first", "second"):
+              with wave.open(f"out/{name}.wav") as w:
+                  seconds = w.getnframes() / w.getframerate()
+                  print(name, w.getframerate(), "Hz", round(seconds, 2), "s")
+                  assert w.getframerate() == 24000 and 1 < seconds < 8, seconds
+          PY
+
+  render:
+    name: Render the example video
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Render
+        run: python scripts/render.py examples/full-stack-fastapi-template-storyboard.json -o out/example.mp4 --frames
+      - name: Check the video
+        run: |
+          duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 out/example.mp4)
+          size=$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 out/example.mp4)
+          color=$(ffprobe -v error -select_streams v:0 -show_entries stream=color_primaries,color_transfer,color_space -of csv=p=0 out/example.mp4)
+          echo "duration=${duration}s size=${size} color=${color}"
+          test "$size" = "1920,1080"
+          test "$color" = "bt709,bt709,bt709"  # untagged video looks washed out in many players
+          python -c "import sys; d = float('$duration'); sys.exit(0 if abs(d - 90) < 1 else f'duration {d}s, expected 90s')"
+          test "$(ls out/frames/*.png | wc -l)" -eq 9
+      - uses: actions/upload-artifact@v6
+        with:
+          name: example-video
+          path: out/

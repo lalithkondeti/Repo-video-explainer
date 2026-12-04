@@ -1,11 +1,12 @@
 import React from "react";
 import { interpolate, useCurrentFrame } from "remotion";
-import { appear, colors, fonts, panel } from "../theme";
+import { appear, fonts, useLook } from "../theme";
 import type { Box, Section } from "../types";
 
 type Content = Extract<Section, { id: "how-it-works" }>["content"];
 
 export const HowItWorks: React.FC<{ content: Content; box: Box; frames: number }> = ({ content, box, frames }) => {
+  const { colors, panel, pick } = useLook();
   const frame = useCurrentFrame();
   const n = content.steps.length;
   const step = (frames * 0.8) / n; // steps are traced at the pace of the narration
@@ -26,7 +27,7 @@ export const HowItWorks: React.FC<{ content: Content; box: Box; frames: number }
           return (
             <div key={i} style={{ position: "relative", height: rowH, display: "flex", alignItems: "center", gap: 32, ...appear(frame, start(i)) }}>
               {i < n - 1 ? (
-                <div style={{ position: "absolute", left: circle / 2 - 2, top: rowH / 2 + circle / 2, width: 4, height: (rowH - circle) * line, background: colors.accent2 }} />
+                <div style={{ position: "absolute", left: circle / 2 - 2, top: rowH / 2 + circle / 2, width: 4, height: (rowH - circle) * line, background: `linear-gradient(${pick(i)}, ${pick(i + 1)})` }} />
               ) : null}
               <div
                 style={{
@@ -39,17 +40,18 @@ export const HowItWorks: React.FC<{ content: Content; box: Box; frames: number }
                   justifyContent: "center",
                   fontSize: circle * 0.45,
                   fontWeight: 800,
-                  color: active ? colors.bg : colors.text,
-                  background: active ? colors.accent : colors.panel,
-                  border: `3px solid ${active ? colors.accent : colors.accent2}`,
+                  color: active ? colors.onAccent : colors.text,
+                  background: active ? pick(i) : colors.surface,
+                  border: `3px solid ${pick(i)}`,
+                  boxShadow: active ? `0 0 28px ${pick(i)}` : "none",
                 }}
               >
                 {i + 1}
               </div>
-              <div style={{ ...panel, flex: 1, padding: "12px 28px", borderColor: active ? colors.accent : colors.border, display: "flex", alignItems: "baseline", gap: 24, flexWrap: "wrap" }}>
+              <div style={{ ...panel, flex: 1, padding: "12px 28px", borderColor: active ? pick(i) : colors.border, boxShadow: active ? `0 0 30px ${pick(i)}66` : panel.boxShadow, display: "flex", alignItems: "baseline", gap: 24, flexWrap: "wrap" }}>
                 <span style={{ fontSize: 34, fontWeight: 700 }}>{s.label}</span>
                 {s.detail ? <span style={{ fontSize: 26, color: colors.muted }}>{s.detail}</span> : null}
-                {s.path ? <span style={{ fontFamily: fonts.mono, fontSize: 22, color: colors.accent2 }}>{s.path}</span> : null}
+                {s.path ? <span style={{ fontFamily: fonts.mono, fontSize: 22, color: pick(i) }}>{s.path}</span> : null}
               </div>
             </div>
           );

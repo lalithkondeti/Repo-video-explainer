@@ -1,11 +1,12 @@
 import React from "react";
 import { useCurrentFrame } from "remotion";
-import { appear, colors, fonts, stagger } from "../theme";
+import { appear, fonts, stagger, useLook } from "../theme";
 import type { Box, Section } from "../types";
 
 type Content = Extract<Section, { id: "structure" }>["content"];
 
 export const Structure: React.FC<{ content: Content; box: Box; frames: number }> = ({ content, box, frames }) => {
+  const { colors, pick } = useLook();
   const frame = useCurrentFrame();
   const n = content.entries.length;
   const rowH = Math.min(84, box.height / n);
@@ -19,7 +20,7 @@ export const Structure: React.FC<{ content: Content; box: Box; frames: number }>
         const isDir = e.path.endsWith("/");
         return (
           <div key={e.path} style={{ display: "flex", alignItems: "center", height: rowH, borderBottom: `1px solid ${colors.border}`, ...appear(frame, stagger(i, n, frames)) }}>
-            <div style={{ width: 760, paddingLeft: depth * 40, fontFamily: fonts.mono, fontSize: 32, color: isDir ? colors.accent2 : colors.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            <div style={{ width: 760, paddingLeft: depth * 40, fontFamily: fonts.mono, fontSize: 32, color: isDir ? pick(depth) : colors.text, fontWeight: isDir ? 700 : 400, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
               {isDir ? "▸ " : "  "}
               {e.path.slice(parent.length)}
             </div>

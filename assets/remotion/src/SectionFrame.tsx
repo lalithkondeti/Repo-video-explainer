@@ -9,7 +9,7 @@ import { KeyConcepts } from "./sections/KeyConcepts";
 import { Overview } from "./sections/Overview";
 import { Structure } from "./sections/Structure";
 import { TechStack } from "./sections/TechStack";
-import { CONTENT_TOP, HEIGHT, MARGIN_X, TITLE_FRAMES, WIDTH, colors, fonts, toFrames } from "./theme";
+import { CONTENT_TOP, HEIGHT, MARGIN_X, TITLE_FRAMES, WIDTH, fonts, toFrames, useLook } from "./theme";
 import type { Box, Section, Storyboard } from "./types";
 
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
@@ -39,7 +39,7 @@ export const SectionFrame: React.FC<Props> = ({ section, index, sections, repo, 
       {frame < TITLE_FRAMES + 2 ? (
         <TitleCard title={section.title} index={index} count={sections.length} repoName={repo.name} />
       ) : null}
-      {captions ? <Captions text={section.narration} frames={captionFrames} /> : null}
+      {captions ? <Captions text={section.narration} frames={captionFrames} times={section.sentenceTimes} /> : null}
       {section.audio ? <Html5Audio src={staticFile(section.audio)} /> : null}
     </AbsoluteFill>
   );
@@ -47,23 +47,26 @@ export const SectionFrame: React.FC<Props> = ({ section, index, sections, repo, 
 
 const TitleCard: React.FC<{ title: string; index: number; count: number; repoName: string }> = ({ title, index, count, repoName }) => {
   const frame = useCurrentFrame();
+  const { background, colors, pick } = useLook();
   const enter = interpolate(frame, [0, 10], [0, 1], clamp);
   const exit = interpolate(frame, [TITLE_FRAMES - 8, TITLE_FRAMES + 2], [1, 0], clamp);
   return (
-    <AbsoluteFill style={{ backgroundColor: colors.bg, justifyContent: "center", padding: `0 ${MARGIN_X + 50}px`, opacity: exit }}>
-      <div style={{ fontFamily: fonts.mono, color: colors.accent, fontSize: 36, letterSpacing: 6, opacity: enter }}>
+    <AbsoluteFill style={{ background, justifyContent: "center", padding: `0 ${MARGIN_X + 50}px`, opacity: exit }}>
+      <div style={{ fontFamily: fonts.mono, color: pick(index), fontSize: 36, letterSpacing: 6, fontWeight: 700, opacity: enter }}>
         {pad(index + 1)} / {pad(count)}
       </div>
       <div style={{ fontSize: 120, fontWeight: 800, marginTop: 12, opacity: enter, transform: `translateX(${(1 - enter) * -40}px)` }}>
         {title}
       </div>
-      <div style={{ height: 10, borderRadius: 5, background: colors.accent, marginTop: 28, width: interpolate(frame, [4, 24], [0, 260], clamp) }} />
+      <div style={{ height: 12, borderRadius: 6, background: `linear-gradient(90deg, ${pick(index)}, ${pick(index + 1)})`, marginTop: 28, width: interpolate(frame, [4, 24], [0, 320], clamp) }} />
       <div style={{ fontSize: 34, color: colors.muted, marginTop: 28, opacity: enter }}>{repoName}</div>
     </AbsoluteFill>
   );
 };
 
-const ProgressBar: React.FC<{ sections: Section[]; index: number }> = ({ sections, index }) => (
+const ProgressBar: React.FC<{ sections: Section[]; index: number }> = ({ sections, index }) => {
+  const { colors } = useLook();
+  return (
   <div style={{ position: "absolute", top: 44, left: MARGIN_X, right: MARGIN_X, display: "flex", gap: 12 }}>
     {sections.map((s, i) => (
       <div
@@ -76,9 +79,10 @@ const ProgressBar: React.FC<{ sections: Section[]; index: number }> = ({ section
           overflow: "hidden",
           textOverflow: "ellipsis",
           minWidth: 0,
-          color: i === index ? colors.bg : i < index ? colors.text : colors.muted,
-          background: i === index ? colors.accent : "transparent",
+          color: i === index ? colors.onAccent : i < index ? colors.text : colors.muted,
+          background: i === index ? colors.accent : i < index ? colors.pillDone : colors.pillNext,
           border: `2px solid ${i === index ? colors.accent : colors.border}`,
+          boxShadow: i === index ? `0 0 24px ${colors.accent}88` : "none",
           fontWeight: i === index ? 700 : 500,
         }}
       >
@@ -86,7 +90,8 @@ const ProgressBar: React.FC<{ sections: Section[]; index: number }> = ({ section
       </div>
     ))}
   </div>
-);
+  );
+};
 
 const Content: React.FC<{ section: Section; index: number; sections: Section[]; repo: Storyboard["repo"]; box: Box; frames: number }> = ({
   section, index, sections, repo, box, frames,
