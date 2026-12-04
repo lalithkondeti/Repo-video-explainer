@@ -1,4 +1,5 @@
-# Temporary: renders test videos for review. Removed before merging.
+# Temporary: renders test videos for review and commits them to showcase/out on this
+# branch, where they can be fetched with git. Removed (with showcase/) before merging.
 name: Showcase
 
 on:
@@ -24,6 +25,9 @@ jobs:
           - name: chi-deep
             url: https://github.com/go-chi/chi.git
             sha: c64ed7d6635f33a8b2feaff7dcfa55677023ac7d
+          - name: fastapi-quick
+            url: https://github.com/fastapi/full-stack-fastapi-template.git
+            sha: c2a128a5298df9f0a86732a056139196b57d8942
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -53,3 +57,26 @@ jobs:
         with:
           name: ${{ matrix.name }}
           path: out/
+
+  collect:
+    name: Commit the videos to showcase/out
+    needs: render
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/download-artifact@v6
+        with:
+          path: showcase/out
+      - name: Commit
+        run: |
+          find showcase/out -type f -size +95M -print -delete  # GitHub refuses files over 100 MB
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add showcase/out
+          git commit -q -m "Showcase renders of ${GITHUB_SHA::7} [skip ci]"
+          for i in 1 2 3; do git pull -q --rebase origin "${{ github.ref_name }}" && git push -q origin HEAD:"${{ github.ref_name }}" && break; sleep 5; done
