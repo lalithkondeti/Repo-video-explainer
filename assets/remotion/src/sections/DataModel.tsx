@@ -1,6 +1,6 @@
 import React from "react";
 import { interpolate, useCurrentFrame } from "remotion";
-import { arrowHead, labelSpot, labelWidth, layout, route, shortPath, type Rect } from "../graph";
+import { arrowHead, labelSpot, labelWidth, layout, routeAll, shortPath, fitMono, type Rect } from "../graph";
 import { appear, fonts, useLook } from "../theme";
 import { EdgeLabel } from "./Architecture";
 import type { Box, Section } from "../types";
@@ -24,12 +24,13 @@ export const DataModel: React.FC<{ content: Content; box: Box; frames: number }>
   const step = Math.min(36, (frames * 0.45) / entities.length);
   const start = (i: number) => 6 + i * step;
   const placed: Rect[] = [];
-  const routed = relations.map((rel) => {
+  const curves = routeAll(rects, relations.map((rel) => [index.get(rel.from)!, index.get(rel.to)!]), box);
+  const routed = relations.map((rel, k) => {
     const a = index.get(rel.from)!;
     const b = index.get(rel.to)!;
-    const r = route(rects[a], rects[b], rects.filter((_, i) => i !== a && i !== b));
+    const r = curves[k];
     const lw = labelWidth(rel.label);
-    const spot = rel.label ? labelSpot(r, lw, [...rects, ...placed]) : null;
+    const spot = rel.label ? labelSpot(r, lw, [...rects, ...placed], box, curves) : null;
     if (spot) placed.push({ x: spot.x - lw / 2, y: spot.y - 20, w: lw, h: 40 });
     const s = Math.max(start(a), start(b)) + 12;
     return { rel, a, r, spot, p: interpolate(frame, [s, s + 16], [0, 1], clamp) };
@@ -53,7 +54,10 @@ export const DataModel: React.FC<{ content: Content; box: Box; frames: number }>
         return (
           <div key={e.id} style={{ ...tinted(pick(i)), position: "absolute", left: r.x, top: r.y, width: r.w, height: r.h, boxSizing: "border-box", padding: "12px 22px", overflow: "hidden", ...appear(frame, start(i)) }}>
             <div style={{ fontSize: 34, fontWeight: 800, lineHeight: 1.15 }}>{e.name}</div>
-            {e.path ? <div style={{ fontFamily: fonts.mono, fontSize: 22, color: pick(i), fontWeight: 700, whiteSpace: "nowrap" }}>{shortPath(e.path, Math.floor((r.w - 44) / 13.2))}</div> : null}
+            {e.path ? (() => {
+              const shown = shortPath(e.path, Math.floor((r.w - 44) / 13.2));
+              return <div style={{ fontFamily: fonts.mono, fontSize: fitMono(shown, r.w - 44), color: pick(i), fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden" }}>{shown}</div>;
+            })() : null}
             <div style={{ marginTop: 10, borderTop: `2px solid ${colors.border}` }}>
               {shown.map((f) => (
                 <div key={f.name} style={{ height: ROW, display: "flex", alignItems: "center", gap: 12, fontFamily: fonts.mono, fontSize: 25, whiteSpace: "nowrap", overflow: "hidden" }}>

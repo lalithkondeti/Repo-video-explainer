@@ -70,11 +70,12 @@ export function layout(
     if (mode === "cols") {
       const colW = box.width / count;
       const base = count >= 4 ? 100 : 150;
-      const gap = Math.max(base, Math.min(minGap, colW - 250));
-      const SPACE = 36;
+      const gap = Math.max(base, Math.min(minGap, colW - 210));
       groups.forEach((g, c) => {
         const rowH = box.height / g.length;
-        const hs = g.map((i) => size(i, colW - gap, rowH - SPACE).h);
+        const hs = g.map((i) => size(i, colW - gap, rowH - 36).h);
+        // room between nodes of a column for edges and their labels, when the column has it
+        const SPACE = g.length > 1 ? Math.max(36, Math.min(90, (box.height - hs.reduce((a, b) => a + b, 0)) / (g.length + 1))) : 36;
         // Sit each node level with the nodes that point at it, so edges stay short and
         // don't cut across the column; then push them apart until none overlap.
         const want = g.map((i, r) => {
@@ -93,8 +94,13 @@ export function layout(
         const first = order[0];
         const under = hs[first] / 2 - ys[first];
         if (under > 0) order.forEach((r) => (ys[r] += under));
-        g.forEach((i, r) => place(i, colW * (c + 0.5), ys[r], colW - gap, rowH - SPACE));
+        g.forEach((i, r) => place(i, colW * (c + 0.5), ys[r], colW - gap, rowH - 36));
       });
+      // centre the whole diagram vertically
+      const top = Math.min(...rects.map((r) => r.y));
+      const bottom = Math.max(...rects.map((r) => r.y + r.h));
+      const shift = (box.height - (bottom - top)) / 2 - top;
+      rects.forEach((r) => (r.y += shift));
     } else if (mode === "rows") {
       // Rows as tall as their tallest card needs, shrunk evenly when they don't all fit.
       const GAP = 90;
@@ -148,7 +154,11 @@ export const quad = (a: Pt, c: Pt, b: Pt, t: number): Pt => ({
 });
 
 /** Route an edge as a straight line, or a curve bent around any box it would cross. */
-export function route(ra: Rect, rb: Rect, others: Rect[]) {
+type Curve = { a: Pt; c: Pt; b: Pt };
+
+export function route(ra: Rect, rb: Rect, others: Rect[], bounds?: { width: number; height: number }, avoid: Curve[] = []) {
+  // points along the curves already drawn, so a new edge can go round them rather than across
+  const taken = avoid.map((k) => Array.from({ length: 19 }, (_, i) => quad(k.a, k.c, k.b, (i + 1) / 20)));
   const ca = center(ra);
   const cb = center(rb);
   const len = Math.hypot(cb.x - ca.x, cb.y - ca.y) || 1;
@@ -160,6 +170,17 @@ export function route(ra: Rect, rb: Rect, others: Rect[]) {
     for (let i = 1; i < 20; i++) {
       const p = quad(a, c, b, i / 20);
       if (others.some((r) => p.x > r.x - 12 && p.x < r.x + r.w + 12 && p.y > r.y - 12 && p.y < r.y + r.h + 12)) n++;
+      else if (bounds && (p.x < -20 || p.x > bounds.width + 20 || p.y < -20 || p.y > bounds.height + 20)) n++;
+    }
+    for (const pts of taken) {
+      // a crossing costs less than going through a node, so it is only avoided when there's a clear way round
+      for (let i = 3; i < 18; i++) {
+        const p = quad(a, c, b, i / 20);
+        if (pts.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < 16)) {
+          n += 0.5;
+          break;
+        }
+      }
     }
     return n;
   };
@@ -182,6 +203,24 @@ export function route(ra: Rect, rb: Rect, others: Rect[]) {
   return { a, c, b, length, middle: quad(a, c, b, 0.5) };
 }
 
+/**
+ * Route every edge (pairs of rect indexes), shortest first, each going round the nodes
+ * and, where it can, round the edges already routed, so long edges don't cut across short ones.
+ * Returned in the order given.
+ */
+export function routeAll(rects: Rect[], pairs: [number, number][], bounds?: { width: number; height: number }) {
+  const dist = ([a, b]: [number, number]) => Math.hypot(center(rects[a]).x - center(rects[b]).x, center(rects[a]).y - center(rects[b]).y);
+  const order = pairs.map((_, k) => k).sort((x, y) => dist(pairs[x]) - dist(pairs[y]) || x - y);
+  const out: ReturnType<typeof route>[] = new Array(pairs.length);
+  const done: Curve[] = [];
+  for (const k of order) {
+    const [a, b] = pairs[k];
+    out[k] = route(rects[a], rects[b], rects.filter((_, i) => i !== a && i !== b), bounds, done);
+    done.push(out[k]);
+  }
+  return out;
+}
+
 /** Width of an edge label as drawn (22 px bold, with padding and border). */
 export const labelWidth = (text?: string) => (text ? Math.ceil(text.length * 11.6) + 30 : 0);
 
@@ -191,8 +230,18 @@ export const labelWidth = (text?: string) => (text ? Math.ceil(text.length * 11.
  * moving along the curve before moving away from it, and never over a box or an
  * earlier label if that can be helped.
  */
-export function labelSpot(r: ReturnType<typeof route>, lw: number, boxes: Rect[]): Pt {
-  const clear = (p: Pt) => !boxes.some((b) => p.x + lw / 2 > b.x - 6 && p.x - lw / 2 < b.x + b.w + 6 && p.y + 20 > b.y - 6 && p.y - 20 < b.y + b.h + 6);
+export function labelSpot(
+  r: ReturnType<typeof route>,
+  lw: number,
+  boxes: Rect[],
+  bounds?: { width: number; height: number },
+  curves: Curve[] = [],
+): Pt {
+  const inside = (p: Pt) => !bounds || (p.x - lw / 2 >= -20 && p.x + lw / 2 <= bounds.width + 20 && p.y - 20 >= -10 && p.y + 20 <= bounds.height + 10);
+  // other edges' points: a label sitting on another edge reads as that edge's label
+  const others = curves.filter((k) => k !== r).flatMap((k) => Array.from({ length: 21 }, (_, i) => quad(k.a, k.c, k.b, i / 20)));
+  const onOther = (p: Pt) => others.some((q) => Math.abs(q.x - p.x) < lw / 2 + 4 && Math.abs(q.y - p.y) < 24);
+  const free = (p: Pt) => inside(p) && !boxes.some((b) => p.x + lw / 2 > b.x - 4 && p.x - lw / 2 < b.x + b.w + 4 && p.y + 20 > b.y - 4 && p.y - 20 < b.y + b.h + 4);
   const at = (t: number, side: number, d: number): Pt => {
     const p = quad(r.a, r.c, r.b, t);
     const tx = 2 * (1 - t) * (r.c.x - r.a.x) + 2 * t * (r.b.x - r.c.x);
@@ -211,7 +260,7 @@ export function labelSpot(r: ReturnType<typeof route>, lw: number, boxes: Rect[]
     tries.push(at(t, 0, 0));
   }
   for (let d = 30; d <= 120; d += 10) tries.push(at(0.5, 1, d), at(0.5, -1, d));
-  return tries.find(clear) ?? at(0.5, 0, 0);
+  return tries.find((p) => free(p) && !onOther(p)) ?? tries.find(free) ?? at(0.5, 0, 0);
 }
 
 /** Arrow head at the end of a routed curve. */
@@ -232,3 +281,7 @@ export function shortPath(path: string, maxChars: number) {
   while (parts.length && parts[parts.length - 1].length + out.length + 3 <= maxChars) out = `${parts.pop()}/${out}`;
   return `…/${out}`;
 }
+
+/** Font size (mono, about 0.6 em a character) at which `text` fits in `width`, from `max` down to 16. */
+export const fitMono = (text: string, width: number, max = 22) =>
+  Math.max(16, Math.min(max, Math.floor(width / (Math.max(1, text.length) * 0.6))));
