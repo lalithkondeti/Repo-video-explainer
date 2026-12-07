@@ -728,7 +728,7 @@
             "code": {
               "path": "backend/routers/orders.py",
               "from": 82,
-              "to": 90,
+              "to": 88,
               "focus": [
                 82,
                 88
@@ -780,7 +780,7 @@
             "code": {
               "path": "backend/routers/vendors.py",
               "from": 68,
-              "to": 73,
+              "to": 72,
               "focus": [
                 71,
                 72
@@ -794,7 +794,7 @@
             "code": {
               "path": "backend/routers/ws.py",
               "from": 28,
-              "to": 37,
+              "to": 33,
               "focus": [
                 28,
                 30
@@ -808,7 +808,7 @@
             "code": {
               "path": "backend/routers/ml.py",
               "from": 47,
-              "to": 55,
+              "to": 52,
               "focus": [
                 47,
                 50
