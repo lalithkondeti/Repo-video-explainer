@@ -1,6 +1,6 @@
 ---
 name: repo-explainer-video
-description: Turns a codebase into an MP4 explainer video, either a quick 60-90 second overview or a deep 5-8 minute chaptered walkthrough, so new engineers understand a repo fast. It analyzes the repo (languages, manifests, entry points, module dependency graph, folder tree, README, commands), reads the code, writes a schema-validated storyboard, and renders Overview, Tech Stack, an animated Architecture diagram, the data model, How It Works traced through real highlighted code, Design Choices with their trade-offs, Project Structure, Get Started and where to start making changes with Remotion, in the colours of the project's own UI when it has one. Adds captions and a free local voiceover (Kokoro), or OpenAI or ElevenLabs voices with the user's own key. Works on any language. Use when the user asks to "make a video explaining this repo", for a "repo walkthrough video", an "onboarding video for this codebase", a codebase overview or explainer video, or to explain a project's architecture as a video.
+description: Turns a codebase into an MP4 explainer video, either a quick 60-90 second overview or a deep 5-8 minute chaptered walkthrough, so new engineers understand a repo fast. It analyzes the repo (languages, manifests, entry points, dependency graph, tree, README, commands), reads the code, writes a validated storyboard, and renders Overview, Tech Stack, an animated Architecture diagram, the data model, How It Works traced through real highlighted code, Design Choices and their trade-offs, risks to watch out for, Project Structure, Get Started, where to start making changes and a closing Recap with Remotion, in the colours of the project's own UI when it has one. Adds captions and a free local voiceover (Kokoro), or OpenAI or ElevenLabs voices with the user's own key. Works on any language. Use when the user asks to "make a video explaining this repo", for a "repo walkthrough video", an "onboarding video for this codebase", a codebase overview or explainer video, or to explain a project's architecture as a video.
 license: MIT
 compatibility: Needs Python 3.8+ and Node.js 18+. The first render downloads Remotion and a headless Chrome (about 800 MB).
 ---
@@ -23,13 +23,14 @@ so ask:
 
 - **Quick or deep:** default quick, 90 s (30–180 s allowed): one pass over the repo and
   one flow traced through real code. Deep is 5–8 minutes (240–600 s allowed) in chapters:
-  two or three flows through real code, the data model, design trade-offs and where to
-  start making changes. Offer deep when the user is onboarding onto the code rather than
+  two or three flows through real code, the data model, design trade-offs, the risks to
+  watch out for and where to start making changes. Offer deep when the user is onboarding onto the code rather than
   deciding whether to look at it.
 - **Sections:** the quick default, in this order: Overview, Tech Stack, Architecture,
-  How It Works, Design Choices, Project Structure, Get Started. Optional extras: Data
-  Model, Key Concepts, Highlights/Roadmap and Where to Start. A deep video adds Data Model
-  (when there is a database), Key Concepts and Where to Start, and traces 2–3 flows.
+  How It Works, Design Choices, Project Structure, Get Started, Recap. Optional extras:
+  Data Model, Key Concepts, Watch Outs, Highlights/Roadmap and Where to Start. A deep
+  video adds Data Model (when there is a database), Key Concepts, Watch Outs (when you
+  verified real risks in the code) and Where to Start, and traces 2–3 flows.
 - **Voiceover:** default on, spoken by Kokoro: free, local and no API key, but the first
   use downloads about 350 MB and needs Python 3.10–3.13. Mention that download when you
   ask. Other choices: no voice (captions only), or OpenAI or ElevenLabs if the user has
@@ -55,6 +56,8 @@ Read all of `out/analysis.json`. Key fields:
 - `modules` + `dependencyGraph.edges`: the architecture. `from` imports `to`.
 - `tree`, `tests`: the project structure.
 - `readme`, `commands`, `contributing`: the overview and get-started content.
+- `repo.url`: the repo's public web address from its `origin` remote, or `null`. Show it
+  on the recap only when the repo is public or the user asks for it.
 - `theme`: the colours of the project's own UI (CSS variables, Tailwind, theme files,
   logo), already adjusted to be readable, or `null` when the repo has no UI.
 - `warnings`: gaps you must handle, such as no README, no manifest, a large repo that
@@ -75,7 +78,12 @@ The analysis is a map, not the full story. Before writing, open:
 - the files along each flow you will trace in How It Works, noting the line ranges
   (6–12 lines) where each step happens, since the video shows them,
 - for Design Choices, the places that show why the code is the way it is: comments,
-  docs, config, the README's rationale. Only state reasons you can point to,
+  docs, config, the README's rationale. Only state reasons you can point to, and note 4–8
+  lines where each choice shows,
+- for Watch Outs, the places a change could hurt: authentication and permission checks,
+  secrets and generated passwords, state kept in memory, missing validation. Only list a
+  risk you confirmed in the code, with its lines and the usual fix; tell the user about
+  anything serious you find, not only in the video,
 - for a deep video, the models or schema files behind Data Model, and the places a
   newcomer would start for common changes (where routes, pages or models are registered).
 
@@ -107,18 +115,23 @@ If `theme` in the analysis is not null, copy `theme.video` unchanged into
 
 Section ids, in order: `overview`, `tech-stack`, `architecture`, `data-model`,
 `key-concepts`, `how-it-works` (up to three in a row in a deep video, one per flow),
-`design-choices`, `structure`, `highlights`, `get-started`, `changes`. Include only the
+`design-choices`, `watch-outs`, `structure`, `highlights`, `get-started`, `changes`,
+`recap`. Include only the
 sections the user chose. Durations must add up to within 10% of `targetSeconds`.
 Narration is at most 2.8 words per second of its section, and every sentence is at most
 24 words, because each caption shows one whole sentence. A voice says about 2.6 words a
 second with its pauses, so give a voiced section about words / 2.6 + 1.5 seconds; the
 render shortens a section that would end in more than 3 seconds of silence.
 
-Write narration that explains: what each part does and why it is built that way. In
-How It Works, Design Choices and Where to Start, the picture moves on with each narration
-sentence, so write one sentence per step, choice or item (or the same number for each,
-such as two per design choice: why, then its trade-off). Give How It Works steps a
-`code` range so the real lines appear on screen.
+Write narration that explains: what each part does and why it is built that way. Open
+the video with a hook: the problem it solves or a concrete fact, not "X is a project
+that...". The overview's `audience` names who uses the product, not who watches the
+video. In How It Works, Design Choices, Watch Outs, Where to Start and Recap, the picture
+moves on with each narration sentence, so write one sentence per step, choice or item (or
+the same number for each, such as two per design choice: why, then its trade-off). Give
+How It Works steps a `code` range of 6–10 lines so the real lines appear on screen, and
+give design choices and watch-outs 4–8 lines each where you have them. End on a Recap:
+two to four takeaways, then one sentence for the closing card.
 
 ## 5. Validate (repeat until OK)
 
@@ -139,7 +152,7 @@ For a paid voice the user chose, add `--tts openai` or `--tts elevenlabs`; `--vo
 picks a voice (Kokoro default `af_heart`; see the README for others).
 
 This writes `out/<name>-explainer.mp4` and, in `out/frames/`, one still per section plus
-one per traced step and design choice. `--repo` is required when steps show code, because
+one per traced step, design choice and watch-out, and two for the recap. `--repo` is required when steps show code, because
 the renderer reads those lines from the repo.
 The first run installs Remotion and downloads a headless Chrome (about 800 MB in total),
 plus the Kokoro voice (about 350 MB) when narration is on, all cached in

@@ -6,8 +6,8 @@ understand a repo fast. It makes two kinds:
 - **Quick** (default, about 90 s): one pass over the repo and one flow traced through
   real code, for deciding whether to dig in.
 - **Deep** (5–8 minutes, in chapters): two or three flows through real code, the data
-  model, the design trade-offs and where to start making changes, for someone about to
-  work in the code.
+  model, the design trade-offs, the risks to watch out for and where to start making
+  changes, for someone about to work in the code.
 
 The skill analyzes the repository, reads the code, writes a storyboard, validates it
 against the repo, and renders an MP4 with [Remotion](https://www.remotion.dev). The
@@ -16,16 +16,18 @@ sections, each opened by a title card (a chapter header in a deep video):
 | Section | Shows | Quick | Deep |
 |---|---|---|---|
 | Overview | What it is, the problem it solves, who it's for, key numbers | 10 s | 20–25 s |
-| Tech Stack | Languages, frameworks, key libraries, infrastructure | 8 s | 15–20 s |
-| Architecture | Main modules and how they connect, as an animated diagram | 16 s | 35–45 s |
+| Tech Stack | Languages, frameworks, key libraries, infrastructure | 7 s | 15–20 s |
+| Architecture | Main modules and how they connect, as an animated diagram | 15 s | 35–45 s |
 | Data Model | The stored records, their key fields and relations | optional | 30–40 s |
 | Key Concepts | Domain terms a newcomer must know | optional | 20–30 s |
-| How It Works | A flow traced step by step, with the real lines of code highlighted | 28 s | 2–3 flows, 45–65 s each |
-| Design Choices | What the team chose, why, and what it costs | 14 s | 40–55 s |
-| Project Structure | Folder map: where to find what | 8 s | 20–25 s |
+| How It Works | A flow traced step by step, with the real lines of code highlighted | 26 s | 2–3 flows, 45–65 s each |
+| Design Choices | What the team chose, why, what it costs, and the code that shows it | 13 s | 40–55 s |
+| Watch Outs | Risks verified in the code (security gaps, lost state), with the lines and the fix | optional | 30–45 s |
+| Project Structure | Folder map: where to find what | 7 s | 20–25 s |
 | Highlights/Roadmap | Notable features or plans from the README | optional | optional |
 | Get Started | Install, run and test commands, and where to contribute | 6 s | 15 s |
 | Where to Start | "To do this, open that" for the most likely changes | optional | 25–30 s |
+| Recap | Two to four takeaways, then a closing card with the name and where to go next | 6 s | 15–20 s |
 
 The narration explains why things are built the way they are, not only what they are.
 The picture follows it: each step, choice or item appears as the narration reaches it,
@@ -88,8 +90,9 @@ In Claude Code, from inside the repo you want explained, ask for something like:
 - "Make a deep walkthrough video of this repo"
 
 Claude asks quick or deep, which sections you want and whether to add narration,
-or uses the defaults (a quick 90 s video with the seven main sections, captions only). Then it runs the pipeline
-below and writes `out/<name>-explainer.mp4`. Add `out/` to your `.gitignore`.
+or uses the defaults (a quick 90 s video with the eight main sections, captions and the
+free Kokoro voiceover). Then it runs the pipeline below and writes
+`out/<name>-explainer.mp4`. Add `out/` to your `.gitignore`.
 
 ### Run the scripts yourself
 
@@ -112,7 +115,7 @@ python scripts/render.py out/storyboard.json --repo path/to/repo --frames
 
 - `-o`: output path (default `out/<name>-explainer.mp4`).
 - `--repo`: the repo root, for code excerpts and to check that every path shown exists.
-- `--frames`: save one still per section, step and design choice, and `contact-sheet.png`, to `out/frames/`.
+- `--frames`: save one still per section, step, design choice and watch-out (two for the recap), and `contact-sheet.png`, to `out/frames/`.
 - `--workdir`: Remotion work directory (default `~/.cache/repo-explainer-video`).
 - `--browser-executable`: use an installed Chrome or Chromium when your network blocks
   Remotion's own browser download (also read from `REMOTION_BROWSER_EXECUTABLE`).
