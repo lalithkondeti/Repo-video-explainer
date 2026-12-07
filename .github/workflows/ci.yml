@@ -90,9 +90,18 @@ jobs:
           echo "duration=${duration}s size=${size} color=${color}"
           test "$size" = "1920,1080"
           test "$color" = "bt709,bt709,bt709"  # untagged video looks washed out in many players
-          python -c "import sys; d = float('$duration'); sys.exit(0 if abs(d - 90) < 1 else f'duration {d}s, expected 90s')"
-          # one still per section, one per step and design choice, plus the contact sheet
-          test "$(ls out/frames/*.png | wc -l)" -eq 15
+          # as long as the storyboard says, with every still render.py promises plus the contact sheet
+          python - "$duration" "$(ls out/frames/*.png | wc -l)" <<'PY'
+          import json, sys
+          sys.path.insert(0, "scripts")
+          import render
+          sb = json.load(open("examples/full-stack-fastapi-template-storyboard.json"))
+          want = sum(s["durationSeconds"] for s in sb["sections"])
+          stills = sum(len(render.still_times(s)) for s in sb["sections"]) + 1
+          d, n = float(sys.argv[1]), int(sys.argv[2])
+          print(f"duration {d}s (storyboard {want}s), {n} stills (expected {stills})")
+          sys.exit(0 if abs(d - want) < 1 and n == stills else "the video doesn't match its storyboard")
+          PY
           test -f out/frames/contact-sheet.png
       - uses: actions/upload-artifact@v6
         with:
