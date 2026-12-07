@@ -1,8 +1,0 @@
-render_seconds=251
-video_seconds=101.504000
-total 12076
-drwxr-xr-x  3 runner runner     4096 Dec  7 20:35 .
-drwxr-xr-x 11 runner runner     4096 Dec  7 20:31 ..
-drwxr-xr-x  2 runner runner     4096 Dec  7 20:35 frames
--rw-r--r--  1 runner runner 12346801 Dec  7 20:35 hansa-quick.mp4
--rw-r--r--  1 runner runner       44 Dec  7 20:35 timing.txt
