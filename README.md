@@ -46,10 +46,11 @@ bright default.
 ![Stills from the example video, one per section, step and design choice](examples/full-stack-fastapi-template-contact-sheet.png)
 
 [`examples/full-stack-fastapi-template-explainer.mp4`](examples/full-stack-fastapi-template-explainer.mp4)
-is a 90-second, 1920x1080, captions-only quick video of
+is a 96-second, 1920x1080, captions-only quick video of
 [fastapi/full-stack-fastapi-template](https://github.com/fastapi/full-stack-fastapi-template)
 (commit `c2a128a`). It traces logging in through six real code excerpts, from the login
-form to the token check, and explains three design choices, in the colours the skill read from that
+form to the token check, explains three design choices and ends on a recap with where to start,
+in the colours the skill read from that
 project's `frontend/src/index.css` (FastAPI's teal on white). It was rendered from
 [`examples/full-stack-fastapi-template-storyboard.json`](examples/full-stack-fastapi-template-storyboard.json).
 The picture above is the contact sheet `render.py --frames` writes for the visual check,
@@ -240,7 +241,7 @@ storyboard with real Remotion and keeps the MP4 and contact sheet as a build art
 ## Limitations
 
 - Rendering is CPU-bound. On a GitHub Actions runner, including first-time downloads, a
-  90 s video took 2.5 to 4 minutes and a 6-minute deep video with a voice 10 to 12 minutes;
+  90 to 100 s video took 3 to 4.5 minutes and a 6 to 6.5-minute deep video with a voice 9 to 13 minutes;
   a slower machine takes two to three times as long.
 - Import resolution uses regular expressions, not a compiler. Dynamic imports, build-time
   aliases outside `tsconfig.json` (such as Vite or webpack aliases), and languages not
