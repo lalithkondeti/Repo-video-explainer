@@ -95,6 +95,8 @@ export const CodePanel: React.FC<{ code: CodeRef; width: number; height: number;
   const maxChars = Math.floor((width - 72) / (fs * MONO_EM)) - 5;
   const spot = code.focus && code.focus.length ? interpolate(frame, [focusAt, focusAt + 10], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) : 0;
   const lineH = lineHeight(fs);
+  // never taller than the lines need, so a short excerpt doesn't sit in an empty panel
+  const h = Math.min(height, TAB_H + 32 + raw.length * lineH + 4);
   const tone: Record<string, string> = {
     comment: colors.muted, prolog: colors.muted, doctype: colors.muted, cdata: colors.muted,
     keyword: pick(1), important: pick(1), atrule: pick(1), rule: pick(1), "control-flow": pick(1),
@@ -107,7 +109,7 @@ export const CodePanel: React.FC<{ code: CodeRef; width: number; height: number;
 
   let budget = 0;
   return (
-    <div style={{ ...panel, background: colors.terminal, width, height, overflow: "hidden", boxSizing: "border-box", display: "flex", flexDirection: "column" }}>
+    <div style={{ ...panel, background: colors.terminal, width, height: h, overflow: "hidden", boxSizing: "border-box", display: "flex", flexDirection: "column" }}>
       <div style={{ height: TAB_H, flexShrink: 0, display: "flex", alignItems: "center", gap: 16, padding: "0 24px", borderBottom: `2px solid ${colors.border}` }}>
         {["#ff5f57", "#febc2e", "#28c840"].map((c) => (
           <div key={c} style={{ width: 16, height: 16, borderRadius: 8, background: c, flexShrink: 0 }} />

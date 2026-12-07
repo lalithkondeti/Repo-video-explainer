@@ -232,8 +232,8 @@ def recap_close(section):
     assets/remotion/src/sections/Recap.tsx."""
     n = len(section["content"]["points"])
     parts = [p for p in SPLIT.split(section["narration"].strip()) if p]
-    if len(parts) > n:
-        return item_starts(section, n + 1)[n]
+    if len(parts) > n:  # the closing card comes with the first sentence after the points
+        return item_starts(section, len(parts))[n]
     return max(item_starts(section, n)[n - 1] + 1.5, section["durationSeconds"] - 3)
 
 

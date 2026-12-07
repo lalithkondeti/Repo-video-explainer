@@ -153,7 +153,7 @@ const CodeCard: React.FC<{ items: SpotItem[]; active: number; box: Box; start: n
   const showCode = Boolean(c.code?.lines?.length) && codeH >= 180;
   return (
     <div key={active} style={{ display: "flex", flexDirection: "column", justifyContent: showCode ? "flex-start" : "center", gap: 20, height: box.height, ...appear(frame, start) }}>
-      <div style={{ ...tinted(pick(active)), height: cardH, boxSizing: "border-box", padding: `${PAD_Y}px ${PAD_X}px`, display: "flex", flexDirection: "column", gap: GAP }}>
+      <div style={{ ...tinted(pick(active)), height: cardH, boxSizing: "border-box", padding: `${PAD_Y}px ${PAD_X}px`, display: "flex", flexDirection: "column", justifyContent: "center", gap: GAP }}>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 24 }}>
           <div style={{ flex: 1, fontSize: TITLE_FS, fontWeight: 800, lineHeight: 1.15 }}>{c.title}</div>
           <div style={{ display: "flex", gap: 10, paddingTop: 4 }}>

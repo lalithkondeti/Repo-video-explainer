@@ -9,11 +9,21 @@ type Content = Extract<Section, { id: "recap" }>["content"];
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
 
 /**
+ * When each point appears: with more sentences than points, point i comes with sentence i
+ * (the sentences after the points belong to the closing card); otherwise as in other lists.
+ */
+export function pointStarts(points: number, beats: Beat[]) {
+  const starts = beats.length > points ? beats.slice(0, points).map((b) => b.from) : itemStarts(points, beats);
+  return starts.map((s, i) => (i === 0 ? Math.min(s, 6) : s));
+}
+
+/**
  * When the closing card appears: with a narration sentence beyond one per point, on that
  * sentence; otherwise for the last 3 s, and never before the last point has had 1.5 s.
+ * Keep in sync with recap_close() in scripts/render.py.
  */
 export function closingStart(points: number, beats: Beat[], frames: number) {
-  if (beats.length > points) return itemStarts(points + 1, beats)[points];
+  if (beats.length > points) return beats[points].from;
   const last = itemStarts(points, beats)[points - 1] ?? 0;
   return Math.max(last + 45, frames - 90);
 }
@@ -23,7 +33,7 @@ export const Recap: React.FC<{ content: Content; repo: Storyboard["repo"]; box: 
   const { colors, pick, panel } = useLook();
   const frame = useCurrentFrame();
   const n = content.points.length;
-  const starts = itemStarts(n, beats).map((s, i) => (i === 0 ? Math.min(s, 6) : s));
+  const starts = pointStarts(n, beats);
   const close = closingStart(n, beats, frames);
   const out = interpolate(frame, [close - 8, close + 4], [1, 0], clamp);
   const rowH = Math.min(150, (box.height - 20) / n);

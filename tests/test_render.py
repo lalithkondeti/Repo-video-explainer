@@ -515,3 +515,10 @@ def test_recap_closing_card_takes_the_last_seconds_without_one():
     assert render_py.recap_close(s) == pytest.approx(9.0)
     s["durationSeconds"] = 4.5  # too short for 3 s: the last point still gets 1.5 s
     assert render_py.recap_close(s) == pytest.approx(render_py.item_starts(s, 2)[1] + 1.5)
+
+
+def test_recap_points_and_closing_card_follow_their_own_sentences():
+    # 4 sentences, 2 points: the points take sentences 1 and 2, the closing card sentence 3
+    s = recap_section("One thing matters. Another thing too. Now go read it. Then build something.")
+    sentences = render_py.item_starts(s, 4)
+    assert render_py.recap_close(s) == pytest.approx(sentences[2])
