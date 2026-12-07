@@ -269,3 +269,59 @@ def test_split_patterns_agree():
     import render
     import voiceover
     assert vs.SPLIT.pattern == voiceover.SPLIT.pattern == render.SPLIT.pattern
+
+
+def watch_and_recap_storyboard():
+    """The minimal storyboard with design choices, watch-outs and a recap, in order."""
+    sb = minimal_storyboard()
+    sb["settings"]["targetSeconds"] = 60
+    sb["sections"][2:2] = [
+        {"id": "design-choices", "title": "Design Choices", "durationSeconds": 10, "narration": "Plain files. One process.",
+         "content": {"choices": [
+             {"choice": "Plain files", "why": "No setup", "code": {"path": "src/db.py", "from": 1, "to": 2}},
+             {"choice": "One process", "why": "Simple to run"}]}},
+        {"id": "watch-outs", "title": "Watch Outs", "durationSeconds": 10, "narration": "Writes can race. Errors are swallowed.",
+         "content": {"items": [
+             {"issue": "Writes can race", "impact": "Two writers can lose an update.", "fix": "Take a file lock.",
+              "code": {"path": "src/db.py", "from": 2, "to": 3, "focus": [3, 3]}},
+             {"issue": "Errors are swallowed", "impact": "A failed write looks like success."}]}},
+    ]
+    sb["sections"].append({"id": "recap", "title": "Recap", "durationSeconds": 10, "narration": "The app is small. The db is a file. Go read it.",
+                           "content": {"points": ["The app is small", "The db is a file"], "next": "Start in src/app.py.",
+                                       "link": "https://github.com/demo/demo"}})
+    return sb
+
+
+@pytest.fixture
+def small_repo(tmp_path):
+    return write_files(tmp_path / "small", {"src/app.py": "print(1)\n", "src/db.py": "import json\ndef save(x):\n    open('db').write(x)\n"})
+
+
+def test_watch_outs_and_recap_are_valid(small_repo):
+    assert errors_for(watch_and_recap_storyboard(), small_repo) == []
+
+
+def test_watch_outs_and_recap_follow_the_order():
+    sb = watch_and_recap_storyboard()
+    sb["sections"].insert(0, sb["sections"].pop())  # recap first
+    assert any("must follow this order" in e for e in errors_for(sb))
+    sb = watch_and_recap_storyboard()
+    sb["sections"][2], sb["sections"][3] = sb["sections"][3], sb["sections"][2]  # watch-outs before design-choices
+    assert any("must follow this order" in e for e in errors_for(sb))
+
+
+@pytest.mark.parametrize("change,needle", [
+    (lambda sb: sb["sections"][3]["content"]["items"][0].update(code={"path": "src/db.py", "from": 2, "to": 9}), "has 3 lines"),
+    (lambda sb: sb["sections"][3]["content"]["items"][0].update(code={"path": "src/gone.py", "from": 1, "to": 2}), "'src/gone.py' does not exist"),
+    (lambda sb: sb["sections"][2]["content"]["choices"][0]["code"].update(to=99), "has 3 lines"),
+    (lambda sb: sb["sections"][3]["content"]["items"][0].update(issue="x" * 60), "max 48"),
+    (lambda sb: sb["sections"][3]["content"].update(items=[]), "at least 1"),
+    (lambda sb: sb["sections"][-1]["content"].update(points=["only one"]), "at least 2"),
+    (lambda sb: sb["sections"][-1]["content"].update(link="http://example.com/x"), "link"),
+    (lambda sb: sb["sections"][-1]["content"].update(link="https://user@example.com/x"), "link"),
+])
+def test_watch_outs_and_recap_are_checked(small_repo, change, needle):
+    sb = watch_and_recap_storyboard()
+    change(sb)
+    errors = errors_for(sb, small_repo)
+    assert any(needle in e for e in errors), errors

@@ -39,11 +39,13 @@ export type Section =
   | SectionOf<"data-model", { entities: Entity[]; relations: { from: string; to: string; label?: string }[] }>
   | SectionOf<"key-concepts", { concepts: { term: string; definition: string }[] }>
   | SectionOf<"how-it-works", { flow: string; steps: Step[] }>
-  | SectionOf<"design-choices", { choices: { choice: string; why: string; tradeoff?: string }[] }>
+  | SectionOf<"design-choices", { choices: { choice: string; why: string; tradeoff?: string; code?: CodeRef }[] }>
+  | SectionOf<"watch-outs", { items: { issue: string; impact: string; fix?: string; code?: CodeRef }[] }>
   | SectionOf<"structure", { entries: { path: string; description: string }[] }>
   | SectionOf<"highlights", { items: string[] }>
   | SectionOf<"get-started", { install?: string[]; run?: string[]; test?: string[]; contribute?: string }>
-  | SectionOf<"changes", { items: { goal: string; path: string; hint?: string }[] }>;
+  | SectionOf<"changes", { items: { goal: string; path: string; hint?: string }[] }>
+  | SectionOf<"recap", { points: string[]; next?: string; link?: string }>;
 
 /** Video colours, usually taken from the repo's own UI by scripts/ui_theme.py. */
 export type Theme = {

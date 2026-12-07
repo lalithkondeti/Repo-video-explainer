@@ -54,10 +54,10 @@ export function dedent(lines: string[]): string[] {
 
 const MONO_EM = 0.6; // advance width of a monospace character, in em
 const TAB_H = 58;
-const MIN_FS = 20; // smallest code text that stays readable on a phone
+const MIN_FS = 24; // smallest code text that stays readable on a phone
 const lineHeight = (fs: number) => Math.floor(fs * 1.5);
 
-/** Font size that fits `rows` lines of up to `cols` characters (plus a gutter) in w x h, within 20-32 px. */
+/** Font size that fits `rows` lines of up to `cols` characters (plus a gutter) in w x h, within 24-32 px. */
 export function codeFontSize(rows: number, cols: number, w: number, h: number) {
   const byHeight = (h - TAB_H - 32) / (Math.max(1, rows) * 1.5);
   const byWidth = (w - 72) / ((cols + 5) * MONO_EM);

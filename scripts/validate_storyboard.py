@@ -22,17 +22,19 @@ import ui_theme
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCHEMA_PATH = os.path.join(HERE, "..", "references", "storyboard.schema.json")
 SECTION_ORDER = ["overview", "tech-stack", "architecture", "data-model", "key-concepts", "how-it-works",
-                 "design-choices", "structure", "highlights", "get-started", "changes"]
+                 "design-choices", "watch-outs", "structure", "highlights", "get-started", "changes", "recap"]
 MAX_WORDS_PER_SECOND = 2.8
 DURATION_TOLERANCE = 0.10
 # Limits of each mode: target length, longest section, traced flows, steps per flow, sections.
 MODES = {
-    "quick": {"target": (30, 180), "section": 40, "flows": 1, "steps": 6, "sections": 9},
-    "deep": {"target": (240, 600), "section": 120, "flows": 3, "steps": 8, "sections": 14},
+    "quick": {"target": (30, 180), "section": 40, "flows": 1, "steps": 6, "sections": 10},
+    "deep": {"target": (240, 600), "section": 120, "flows": 3, "steps": 8, "sections": 16},
 }
 CAPTION_WORDS = 24  # a caption shows one whole sentence, in at most two lines
 CAPTION_CHARS = 150
-CODE_LINES = 16  # most lines one code excerpt may show (12 or fewer read best)
+CODE_LINES = 16  # most lines one code excerpt may show (10 or fewer read best)
+# Lists whose items may show code: section id -> content key.
+CODE_ITEMS = {"how-it-works": "steps", "design-choices": "choices", "watch-outs": "items"}
 SPLIT = re.compile(r"(?<=[.!?;:])\s+")  # keep in sync with scripts/voiceover.py
 
 TYPES = {"object": dict, "array": list, "string": str, "boolean": bool, "null": type(None)}
@@ -176,12 +178,12 @@ def semantic_checks(sb, repo, errors):
                 if (e["from"], e["to"]) in seen:
                     errors.append(f"sections[{i}].content.{rel}[{j}]: duplicate {rel[:-1]}")
                 seen.add((e["from"], e["to"]))
-        if s["id"] == "how-it-works":
-            if len(c["steps"]) > limits["steps"]:
-                errors.append(f"sections[{i}].content.steps: a {mode} video shows at most {limits['steps']} steps per flow")
-            for j, step in enumerate(c["steps"]):
-                if step.get("code"):
-                    check_code(step["code"], f"sections[{i}].content.steps[{j}].code", repo, errors)
+        if s["id"] == "how-it-works" and len(c["steps"]) > limits["steps"]:
+            errors.append(f"sections[{i}].content.steps: a {mode} video shows at most {limits['steps']} steps per flow")
+        key = CODE_ITEMS.get(s["id"])
+        for j, item in enumerate(c.get(key, []) if key else []):
+            if item.get("code"):
+                check_code(item["code"], f"sections[{i}].content.{key}[{j}].code", repo, errors)
         if s["id"] == "get-started" and not any(c.get(k) for k in ("install", "run", "test")):
             errors.append(f"sections[{i}].content: give at least one install, run or test command")
 
@@ -233,7 +235,8 @@ def read_lines(path):
 
 def shown_paths(sections):
     keys = {"architecture": [("nodes", "path")], "data-model": [("entities", "path")],
-            "how-it-works": [("steps", "path")], "structure": [("entries", "path")], "changes": [("items", "path")]}
+            "how-it-works": [("steps", "path")], "design-choices": [("choices", "path")], "watch-outs": [("items", "path")],
+            "structure": [("entries", "path")], "changes": [("items", "path")]}
     for i, s in enumerate(sections):
         c = s["content"]
         for key, field in keys.get(s["id"], []):

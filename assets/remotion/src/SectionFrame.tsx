@@ -10,8 +10,10 @@ import { Highlights } from "./sections/Highlights";
 import { HowItWorks } from "./sections/HowItWorks";
 import { KeyConcepts } from "./sections/KeyConcepts";
 import { Overview } from "./sections/Overview";
+import { Recap } from "./sections/Recap";
 import { Structure } from "./sections/Structure";
 import { TechStack } from "./sections/TechStack";
+import { WatchOuts } from "./sections/WatchOuts";
 import { sentenceBeats } from "./timing";
 import { CONTENT_TOP, FPS, HEIGHT, MARGIN_X, TITLE_FRAMES, WIDTH, alpha, fonts, toFrames, useLook } from "./theme";
 import type { Beat, Box, Section, Storyboard } from "./types";
@@ -128,6 +130,8 @@ const Body: React.FC<{ section: Section; repo: Storyboard["repo"]; box: Box; fra
       return <HowItWorks content={section.content} box={box} frames={frames} beats={beats} />;
     case "design-choices":
       return <DesignChoices content={section.content} box={box} frames={frames} beats={beats} />;
+    case "watch-outs":
+      return <WatchOuts content={section.content} box={box} frames={frames} beats={beats} />;
     case "structure":
       return <Structure content={section.content} box={box} frames={frames} />;
     case "highlights":
@@ -136,5 +140,7 @@ const Body: React.FC<{ section: Section; repo: Storyboard["repo"]; box: Box; fra
       return <GetStarted content={section.content} frames={frames} />;
     case "changes":
       return <Changes content={section.content} box={box} frames={frames} beats={beats} />;
+    case "recap":
+      return <Recap content={section.content} repo={repo} box={box} frames={frames} beats={beats} />;
   }
 };

@@ -13,8 +13,9 @@ Chrome for Remotion; if your network blocks that download, pass
 --browser-executable (or set REMOTION_BROWSER_EXECUTABLE) to use a Chrome or
 Chromium that is already installed.
 
-Steps that show code (how-it-works steps with "code") are filled in here with
-the real lines of the file, read from --repo, so the video shows the code as it is.
+Items that show code (how-it-works steps, design choices and watch-outs with
+"code") are filled in here with the real lines of the file, read from --repo, so
+the video shows the code as it is.
 
 Narration (settings.narration = true) is spoken by scripts/voiceover.py: Kokoro
 by default (free, local, no key), or OpenAI / ElevenLabs with your own key. If
@@ -49,8 +50,8 @@ TAIL = 1.5  # seconds a voiced section stays on screen after its last sentence
 MAX_SILENCE = 3  # a voiced section with more silence than this at its end is shortened
 MIN_SECTION = 4
 SPLIT = re.compile(r"(?<=[.!?;:])\s+")  # keep in sync with assets/remotion/src/timing.ts
-# Sections that show one item at a time, in step with the narration.
-PACED = ("how-it-works", "design-choices")
+# Sections that show one item at a time, in step with the narration: section id -> list of items.
+PACED = {"how-it-works": "steps", "design-choices": "choices", "watch-outs": "items"}
 # File extension -> Prism language used to colour code (see assets/remotion/src/CodePanel.tsx).
 LANGUAGES = {
     ".py": "python", ".pyi": "python", ".ts": "typescript", ".mts": "typescript", ".cts": "typescript",
@@ -167,15 +168,15 @@ def add_narration(sb, workdir, tts, voice):
 
 
 def add_code(sb, repo):
-    """Return a copy of sb whose code steps carry their lines and language, read from repo."""
+    """Return a copy of sb whose code excerpts carry their lines and language, read from repo."""
     filled = copy.deepcopy(sb)
     for s in filled["sections"]:
-        for step in s["content"].get("steps", []) if s["id"] == "how-it-works" else []:
-            code = step.get("code")
+        for item in s["content"].get(PACED[s["id"]], []) if s["id"] in PACED else []:
+            code = item.get("code")
             if not code:
                 continue
             if not repo:
-                sys.exit(f"error: step {step['label']!r} shows code from {code['path']}; pass --repo so it can be read")
+                sys.exit(f"error: the {s['id']} section shows code from {code['path']}; pass --repo so it can be read")
             with open(os.path.join(repo, code["path"]), encoding="utf-8") as f:
                 lines = f.read().splitlines()
             code["lines"] = lines[code["from"] - 1:code["to"]]
@@ -216,11 +217,24 @@ def still_times(section):
     """When to take stills of a section: one per item for paced sections (late in each item,
     after it has settled), otherwise one 90% into the content (after every item has appeared)."""
     d = section["durationSeconds"]
-    items = {"how-it-works": "steps", "design-choices": "choices"}.get(section["id"])
+    if section["id"] == "recap":  # the points once all are up, then the closing card
+        close = recap_close(section)
+        return [close - 0.5, close + (d - close) * 0.85]
+    items = PACED.get(section["id"])
     if not items:
         return [TITLE_SECONDS + (d - TITLE_SECONDS) * 0.9]
     starts = item_starts(section, len(section["content"][items])) + [d]
     return [starts[k] + (starts[k + 1] - starts[k]) * 0.85 for k in range(len(starts) - 1)]
+
+
+def recap_close(section):
+    """Seconds into a recap at which its closing card appears. Mirrors closingStart() in
+    assets/remotion/src/sections/Recap.tsx."""
+    n = len(section["content"]["points"])
+    parts = [p for p in SPLIT.split(section["narration"].strip()) if p]
+    if len(parts) > n:
+        return item_starts(section, n + 1)[n]
+    return max(item_starts(section, n)[n - 1] + 1.5, section["durationSeconds"] - 3)
 
 
 def extract_frames(video, sb, frames_dir, workdir):

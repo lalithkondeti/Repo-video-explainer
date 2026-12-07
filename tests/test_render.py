@@ -462,3 +462,56 @@ def test_frames_are_named_per_step(tmp_path, env, make_repo):
     _, _, work = env
     props = json.loads((work / "props.json").read_text())
     assert props["sections"][2]["content"]["steps"][0]["code"]["lines"] == ["def main():", "    pass"]
+
+
+def watch_outs_section():
+    return {"id": "watch-outs", "title": "Watch Outs", "durationSeconds": 12, "narration": "Writes can race. Errors vanish.",
+            "content": {"items": [
+                {"issue": "Writes can race", "impact": "Updates get lost.", "code": {"path": "src/app.py", "from": 1, "to": 2}},
+                {"issue": "Errors vanish", "impact": "Failures look fine."}]}}
+
+
+def test_add_code_fills_design_choices_and_watch_outs(make_repo):
+    repo = make_repo({"src/app.py": "import os\ndef main():\n    pass\n"})
+    sb = minimal_storyboard()
+    sb["sections"][2:2] = [
+        {"id": "design-choices", "title": "Design Choices", "durationSeconds": 10, "narration": "Plain. Simple.",
+         "content": {"choices": [{"choice": "Plain", "why": "Easy", "code": {"path": "src/app.py", "from": 2, "to": 3}},
+                                 {"choice": "Simple", "why": "Fast"}]}},
+        watch_outs_section(),
+    ]
+    filled = render_py.add_code(sb, repo)
+    assert filled["sections"][2]["content"]["choices"][0]["code"]["lines"] == ["def main():", "    pass"]
+    assert filled["sections"][3]["content"]["items"][0]["code"]["lines"] == ["import os", "def main():"]
+    assert filled["sections"][3]["content"]["items"][0]["code"]["language"] == "python"
+    with pytest.raises(SystemExit) as e:
+        render_py.add_code(sb, None)
+    assert "pass --repo" in str(e.value)
+
+
+def test_one_still_per_watch_out():
+    s = watch_outs_section()
+    times = render_py.still_times(s)
+    starts = render_py.item_starts(s, 2)
+    assert len(times) == 2
+    assert starts[0] < times[0] < starts[1] < times[1] < 12
+
+
+def recap_section(narration):
+    return {"id": "recap", "title": "Recap", "durationSeconds": 12, "narration": narration,
+            "content": {"points": ["One thing", "Another thing"], "next": "Read the code."}}
+
+
+def test_recap_closing_card_follows_an_extra_sentence():
+    s = recap_section("One thing matters. Another thing too. Now go read it.")
+    starts = render_py.item_starts(s, 3)
+    assert render_py.recap_close(s) == pytest.approx(starts[2])
+    points, closing = render_py.still_times(s)
+    assert starts[1] < points < starts[2] < closing < 12
+
+
+def test_recap_closing_card_takes_the_last_seconds_without_one():
+    s = recap_section("One thing matters. Another thing too.")
+    assert render_py.recap_close(s) == pytest.approx(9.0)
+    s["durationSeconds"] = 4.5  # too short for 3 s: the last point still gets 1.5 s
+    assert render_py.recap_close(s) == pytest.approx(render_py.item_starts(s, 2)[1] + 1.5)
