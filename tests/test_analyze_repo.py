@@ -181,3 +181,29 @@ def test_readme_folder_tree_is_not_a_command(make_repo):
     cmds = [c["cmd"] for group in a["commands"].values() for c in group]
     assert "npm run dev" in cmds
     assert not any(c[0] in "├│└" or "#" in c for c in cmds), cmds
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("git@github.com:acme/shop.git", "https://github.com/acme/shop"),
+    ("ssh://git@gitlab.com/group/sub/app.git", "https://gitlab.com/group/sub/app"),
+    ("https://user:token@github.com/acme/shop.git?ref=1#x", "https://github.com/acme/shop"),
+    ("https://github.com/acme/shop/", "https://github.com/acme/shop"),
+    ("https://GitHub.com:443/acme/shop", "https://github.com/acme/shop"),
+    ("http://proxy@127.0.0.1:8080/git/acme/shop", None),
+    ("https://localhost/acme/shop", None),
+    ("http://gitserver/acme/shop", None),
+    ("https://github.com/", None),
+    ("/srv/git/shop.git", None),
+    ("", None),
+])
+def test_public_url_keeps_only_a_safe_web_address(raw, expected):
+    assert analyze_repo.public_url(raw) == expected
+
+
+def test_repo_url_comes_from_the_origin_remote(make_repo):
+    root = make_repo({"app.py": "print(1)\n"})
+    assert analyze_repo.analyze(root)["repo"]["url"] is None  # not a git repo
+    subprocess.run(["git", "init", "-q", root], check=True)
+    assert analyze_repo.analyze(root)["repo"]["url"] is None  # no remote
+    subprocess.run(["git", "-C", root, "remote", "add", "origin", "git@github.com:acme/shop.git"], check=True)
+    assert analyze_repo.analyze(root)["repo"]["url"] == "https://github.com/acme/shop"
