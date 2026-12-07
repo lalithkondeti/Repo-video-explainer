@@ -2,7 +2,7 @@
   "version": 1,
   "repo": {"name": "Full Stack FastAPI Template", "tagline": "FastAPI backend, React frontend, PostgreSQL, Docker Compose"},
   "settings": {
-    "targetSeconds": 90,
+    "targetSeconds": 96,
     "mode": "quick",
     "captions": true,
     "narration": false,
@@ -33,7 +33,7 @@
     {
       "id": "tech-stack",
       "title": "Tech Stack",
-      "durationSeconds": 8,
+      "durationSeconds": 7.5,
       "narration": "Python, FastAPI and SQLModel run the backend. TypeScript, React and Vite run the frontend. PostgreSQL and Docker Compose hold it together.",
       "content": {
         "groups": [
@@ -148,7 +148,7 @@
     {
       "id": "structure",
       "title": "Project Structure",
-      "durationSeconds": 8,
+      "durationSeconds": 7,
       "narration": "The backend lives in backend, the React app in frontend, and compose.yml wires them together.",
       "content": {
         "entries": [
@@ -173,6 +173,17 @@
         "run": ["docker compose watch"],
         "test": ["bun run test", "bash scripts/test.sh"],
         "contribute": "See CONTRIBUTING.md"
+      }
+    },
+    {
+      "id": "recap",
+      "title": "Recap",
+      "durationSeconds": 8,
+      "narration": "One OpenAPI schema keeps both sides in step. Login is one token, checked on every request. Clone it and start building.",
+      "content": {
+        "points": ["The frontend client is generated from the API schema", "Login gives a token that every request carries"],
+        "next": "Run docker compose watch, then open backend/app/api/routes/",
+        "link": "https://github.com/fastapi/full-stack-fastapi-template"
       }
     }
   ]
