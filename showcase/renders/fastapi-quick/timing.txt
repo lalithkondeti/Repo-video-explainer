@@ -1,8 +1,8 @@
-render_seconds=190
+render_seconds=173
 video_seconds=96.500000
-total 7616
-drwxr-xr-x  3 runner runner    4096 Dec  7 19:11 .
-drwxr-xr-x 11 runner runner    4096 Dec  7 19:08 ..
--rw-r--r--  1 runner runner 7781253 Dec  7 19:11 fastapi-quick.mp4
-drwxr-xr-x  2 runner runner    4096 Dec  7 19:11 frames
--rw-r--r--  1 runner runner      43 Dec  7 19:11 timing.txt
+total 7684
+drwxr-xr-x  3 runner runner    4096 Dec  7 20:36 .
+drwxr-xr-x 11 runner runner    4096 Dec  7 20:33 ..
+-rw-r--r--  1 runner runner 7849564 Dec  7 20:36 fastapi-quick.mp4
+drwxr-xr-x  2 runner runner    4096 Dec  7 20:36 frames
+-rw-r--r--  1 runner runner      43 Dec  7 20:36 timing.txt

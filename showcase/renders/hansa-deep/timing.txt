@@ -1,8 +1,8 @@
-render_seconds=791
+render_seconds=787
 video_seconds=387.307000
-total 42720
-drwxr-xr-x  3 runner runner     4096 Dec  7 19:21 .
-drwxr-xr-x 11 runner runner     4096 Dec  7 19:08 ..
-drwxr-xr-x  2 runner runner     4096 Dec  7 19:21 frames
--rw-r--r--  1 runner runner 43725186 Dec  7 19:20 hansa-deep.mp4
--rw-r--r--  1 runner runner       44 Dec  7 19:21 timing.txt
+total 42696
+drwxr-xr-x  3 runner runner     4096 Dec  7 20:50 .
+drwxr-xr-x 11 runner runner     4096 Dec  7 20:36 ..
+drwxr-xr-x  2 runner runner     4096 Dec  7 20:50 frames
+-rw-r--r--  1 runner runner 43699007 Dec  7 20:48 hansa-deep.mp4
+-rw-r--r--  1 runner runner       44 Dec  7 20:50 timing.txt
