@@ -72,8 +72,16 @@ jobs:
         with:
           node-version: 22
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Get the example's repo at the commit its storyboard was written for
+        run: |
+          git init -q "$RUNNER_TEMP/fastapi"
+          cd "$RUNNER_TEMP/fastapi"
+          git fetch -q --depth 1 https://github.com/fastapi/full-stack-fastapi-template.git c2a128a5298df9f0a86732a056139196b57d8942
+          git checkout -q FETCH_HEAD
       - name: Render
-        run: python scripts/render.py examples/full-stack-fastapi-template-storyboard.json -o out/example.mp4 --frames
+        run: |
+          python scripts/render.py examples/full-stack-fastapi-template-storyboard.json -o out/example.mp4 --frames \
+            --repo "$RUNNER_TEMP/fastapi"
       - name: Check the video
         run: |
           duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 out/example.mp4)
@@ -82,8 +90,19 @@ jobs:
           echo "duration=${duration}s size=${size} color=${color}"
           test "$size" = "1920,1080"
           test "$color" = "bt709,bt709,bt709"  # untagged video looks washed out in many players
-          python -c "import sys; d = float('$duration'); sys.exit(0 if abs(d - 90) < 1 else f'duration {d}s, expected 90s')"
-          test "$(ls out/frames/*.png | wc -l)" -eq 9
+          # as long as the storyboard says, with every still render.py promises plus the contact sheet
+          python - "$duration" "$(ls out/frames/*.png | wc -l)" <<'PY'
+          import json, sys
+          sys.path.insert(0, "scripts")
+          import render
+          sb = json.load(open("examples/full-stack-fastapi-template-storyboard.json"))
+          want = sum(s["durationSeconds"] for s in sb["sections"])
+          stills = sum(len(render.still_times(s)) for s in sb["sections"]) + 1
+          d, n = float(sys.argv[1]), int(sys.argv[2])
+          print(f"duration {d}s (storyboard {want}s), {n} stills (expected {stills})")
+          sys.exit(0 if abs(d - want) < 1 and n == stills else "the video doesn't match its storyboard")
+          PY
+          test -f out/frames/contact-sheet.png
       - uses: actions/upload-artifact@v6
         with:
           name: example-video

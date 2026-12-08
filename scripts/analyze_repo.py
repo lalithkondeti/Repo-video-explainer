@@ -164,6 +164,39 @@ def skipped(rel):
     return any(part in SKIP_DIRS for part in rel.split("/")[:-1])
 
 
+def remote_url(root):
+    """The public web address of the repo's `origin` remote, or None. Credentials,
+    ports, queries and `.git` are dropped, and local or private hosts give None, so only
+    an address that is safe to show on screen comes back."""
+    if not os.path.exists(os.path.join(root, ".git")):
+        return None
+    try:
+        raw = subprocess.run(["git", "-C", root, "remote", "get-url", "origin"],
+                             capture_output=True, check=True, timeout=20).stdout.decode("utf-8", "replace").strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return public_url(raw)
+
+
+def public_url(raw):
+    """Normalise a git remote (https or scp-style ssh) to https://host/path, or None."""
+    m = re.match(r"^(?:ssh://)?[^@/\s]+@([^:/\s]+)[:/](.+)$", raw)  # git@host:owner/repo
+    if m and not raw.startswith(("http://", "https://")):
+        host, path = m.group(1), m.group(2)
+    else:
+        m = re.match(r"^https?://(?:[^@/\s]*@)?([^/:?#\s]+)(?::\d+)?/([^?#\s]+)", raw)
+        if not m:
+            return None
+        host, path = m.group(1), m.group(2)
+    host = host.lower()
+    if host in ("localhost",) or "." not in host or re.match(r"^[\d.]+$", host) or ":" in host:
+        return None
+    path = re.sub(r"\.git/?$", "", path.strip("/"))
+    if not re.match(r"^[\w.-]+(/[\w.-]+)+$", path):
+        return None
+    return f"https://{host}/{path}"
+
+
 def list_files(root):
     """Return ({relative path: size in bytes}, truncated flag, used_git flag).
     Uses `git ls-files` (respects .gitignore) when possible, else walks the tree."""
@@ -965,6 +998,7 @@ def analyze(root):
             "directory": os.path.basename(root),
             "description": description,
             "git": used_git,
+            "url": remote_url(root),
         },
         "stats": {"files": len(files), "codeFiles": len(code), "truncated": truncated},
         "languages": languages,
