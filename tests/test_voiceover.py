@@ -8,13 +8,13 @@ import threading
 import wave
 
 import pytest
-from conftest import ROOT, SCRIPTS
+from conftest import SCRIPTS, SKILL
 
 import voiceover
 
 
 def test_sentence_split_matches_the_video():
-    timing = open(os.path.join(ROOT, "assets", "remotion", "src", "timing.ts"), encoding="utf-8").read()
+    timing = open(os.path.join(SKILL, "assets", "remotion", "src", "timing.ts"), encoding="utf-8").read()
     assert "/" + voiceover.SPLIT.pattern + "/" in timing
     assert voiceover.sentences("  Run it: then test.  Done!  ") == ["Run it:", "then test.", "Done!"]
     assert voiceover.sentences("Serves localhost:3000 and v1.2 files.") == ["Serves localhost:3000 and v1.2 files."]

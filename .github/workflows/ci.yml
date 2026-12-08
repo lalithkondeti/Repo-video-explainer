@@ -20,7 +20,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: pip install pytest jsonschema pyyaml ruff
-      - run: ruff check --select E,F,W,B --line-length 160 scripts tests
+      - run: ruff check --select E,F,W,B --line-length 160 skills tests
       - run: python -m pytest -v
 
   typecheck:
@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: assets/remotion
+        working-directory: skills/repo-explainer-video/assets/remotion
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -46,9 +46,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: First run (sets up Kokoro and downloads the model)
-        run: python scripts/voiceover.py --say "Hello. This is the repo explainer voice." -o out/first.wav
+        run: python skills/repo-explainer-video/scripts/voiceover.py --say "Hello. This is the repo explainer voice." -o out/first.wav
       - name: Second run (reuses the cache) and a British voice
-        run: python scripts/voiceover.py --say "Cheers, and one more sentence." --voice bm_george -o out/second.wav
+        run: python skills/repo-explainer-video/scripts/voiceover.py --say "Cheers, and one more sentence." --voice bm_george -o out/second.wav
       - name: Check the audio
         run: |
           python - <<'PY'
@@ -80,7 +80,7 @@ jobs:
           git checkout -q FETCH_HEAD
       - name: Render
         run: |
-          python scripts/render.py examples/full-stack-fastapi-template-storyboard.json -o out/example.mp4 --frames \
+          python skills/repo-explainer-video/scripts/render.py examples/full-stack-fastapi-template-storyboard.json -o out/example.mp4 --frames \
             --repo "$RUNNER_TEMP/fastapi"
       - name: Check the video
         run: |
@@ -93,7 +93,7 @@ jobs:
           # as long as the storyboard says, with every still render.py promises plus the contact sheet
           python - "$duration" "$(ls out/frames/*.png | wc -l)" <<'PY'
           import json, sys
-          sys.path.insert(0, "scripts")
+          sys.path.insert(0, "skills/repo-explainer-video/scripts")
           import render
           sb = json.load(open("examples/full-stack-fastapi-template-storyboard.json"))
           want = sum(s["durationSeconds"] for s in sb["sections"])

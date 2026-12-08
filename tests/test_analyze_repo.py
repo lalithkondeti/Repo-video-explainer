@@ -4,7 +4,7 @@ import subprocess
 import sys
 
 import pytest
-from conftest import ROOT, SCRIPTS
+from conftest import SCRIPTS, SKILL
 
 import analyze_repo
 
@@ -140,8 +140,8 @@ def test_cli_rejects_missing_dir(tmp_path):
 
 
 def test_analyzes_this_skill_repo():
-    """The skill's own repo: Python scripts plus a TypeScript Remotion template."""
-    a = analyze_repo.analyze(ROOT)
+    """The skill itself: Python scripts plus a TypeScript Remotion template."""
+    a = analyze_repo.analyze(SKILL)
     names = {lang["name"] for lang in a["languages"]}
     assert {"Python", "TypeScript"} <= names
     assert ("scripts/render.py", "scripts/validate_storyboard.py") in edges(a)

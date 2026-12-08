@@ -1,0 +1,22 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "lalithkondeti-skills",
+  "owner": {
+    "name": "lalithkondeti",
+    "url": "https://github.com/lalithkondeti"
+  },
+  "description": "Claude Code skills by lalithkondeti",
+  "plugins": [
+    {
+      "name": "repo-explainer-video",
+      "source": "./skills/repo-explainer-video",
+      "description": "Turn any codebase into a quick 90-second or deep 5-8 minute explainer video, with real code, captions and a free local voiceover.",
+      "author": { "name": "lalithkondeti" },
+      "homepage": "https://github.com/lalithkondeti/Repo-video-explainer",
+      "repository": "https://github.com/lalithkondeti/Repo-video-explainer",
+      "license": "MIT",
+      "category": "productivity",
+      "keywords": ["video", "onboarding", "codebase", "explainer", "remotion"]
+    }
+  ]
+}

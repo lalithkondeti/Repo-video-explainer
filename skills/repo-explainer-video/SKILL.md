@@ -11,8 +11,9 @@ Make an explainer video of a whole codebase. The pipeline is fixed:
 **analyze → storyboard → validate → render → verify.** The storyboard must come from
 the analysis JSON and from files you read, never from guesses.
 
-Paths below such as `scripts/analyze_repo.py` are relative to this skill's
-directory. `<repo>` is the repository to explain (usually the current directory).
+`${CLAUDE_SKILL_DIR}` below is this skill's directory (the folder holding this SKILL.md);
+Claude Code fills it in. Other paths such as `references/section-guide.md` are relative to
+that folder too. `<repo>` is the repository to explain (usually the current directory).
 Outputs go to `out/` in the current directory.
 
 ## 1. Settle the inputs
@@ -46,7 +47,7 @@ stop and tell the user.
 ## 2. Analyze the repo
 
 ```bash
-python scripts/analyze_repo.py <repo> -o out/analysis.json
+python3 "${CLAUDE_SKILL_DIR}/scripts/analyze_repo.py" <repo> -o out/analysis.json
 ```
 
 Read all of `out/analysis.json`. Key fields:
@@ -136,7 +137,7 @@ two to four takeaways, then one sentence for the closing card.
 ## 5. Validate (repeat until OK)
 
 ```bash
-python scripts/validate_storyboard.py out/storyboard.json --repo <repo>
+python3 "${CLAUDE_SKILL_DIR}/scripts/validate_storyboard.py" out/storyboard.json --repo <repo>
 ```
 
 Fix every reported problem in the storyboard and run it again. `--repo` checks that
@@ -145,11 +146,12 @@ every path shown in the video exists.
 ## 6. Render
 
 ```bash
-python scripts/render.py out/storyboard.json --repo <repo> --frames
+python3 "${CLAUDE_SKILL_DIR}/scripts/render.py" out/storyboard.json --repo <repo> --frames
 ```
 
 For a paid voice the user chose, add `--tts openai` or `--tts elevenlabs`; `--voice NAME`
-picks a voice (Kokoro default `af_heart`; see the README for others).
+picks a voice (Kokoro default `af_heart`; others include `af_bella`, `am_michael`, `bf_emma`
+and `bm_george`).
 
 This writes `out/<name>-explainer.mp4` and, in `out/frames/`, one still per section plus
 one per traced step, design choice and watch-out, and two for the recap. `--repo` is required when steps show code, because

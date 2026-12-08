@@ -67,19 +67,36 @@ with the theme's colours along the bottom.
 
 ## Install
 
-Clone into your Claude skills folder:
+### As a Claude Code plugin (recommended)
 
-```bash
-git clone https://github.com/lalithkondeti/Repo-video-explainer.git ~/.claude/skills/repo-explainer-video
+In Claude Code, run:
+
+```
+/plugin marketplace add lalithkondeti/Repo-video-explainer
+/plugin install repo-explainer-video@lalithkondeti-skills
 ```
 
-For a single project, clone it into `<project>/.claude/skills/repo-explainer-video` instead.
-Or install it with the [`skills`](https://github.com/vercel-labs/skills) CLI, which finds
-the `SKILL.md` at the root of this repo:
+Pick a scope when asked (user scope makes it available in every project), then run
+`/reload-plugins` or start a new session. Only the skill folder,
+[`skills/repo-explainer-video/`](skills/repo-explainer-video/), is installed; the tests and
+the example video stay in the repo. From a terminal the same is:
 
 ```bash
-npx skills add lalithkondeti/Repo-video-explainer
+claude plugin marketplace add lalithkondeti/Repo-video-explainer
+claude plugin install repo-explainer-video@lalithkondeti-skills
 ```
+
+To update later: `/plugin marketplace update lalithkondeti-skills`.
+
+### By copying the skill folder
+
+```bash
+git clone --depth 1 https://github.com/lalithkondeti/Repo-video-explainer.git
+mkdir -p ~/.claude/skills
+cp -r Repo-video-explainer/skills/repo-explainer-video ~/.claude/skills/
+```
+
+For a single project, copy it into `<project>/.claude/skills/` instead.
 
 ## Use
 
@@ -90,6 +107,10 @@ In Claude Code, from inside the repo you want explained, ask for something like:
 - "Make an onboarding video for this codebase, 60 seconds, with narration"
 - "Make a deep walkthrough video of this repo"
 
+Claude picks the skill from what you ask. You can also start it directly with
+`/repo-explainer-video:repo-explainer-video` (plugin install) or `/repo-explainer-video`
+(copied folder).
+
 Claude asks quick or deep, which sections you want and whether to add narration,
 or uses the defaults (a quick 90 s video with the eight main sections, captions and the
 free Kokoro voiceover). Then it runs the pipeline below and writes
@@ -97,19 +118,23 @@ free Kokoro voiceover). Then it runs the pipeline below and writes
 
 ### Run the scripts yourself
 
+From a clone of this repo (`S` is the skill folder):
+
 ```bash
+S=skills/repo-explainer-video
+
 # 1. Survey the repo -> structured JSON
-python scripts/analyze_repo.py path/to/repo -o out/analysis.json
+python3 $S/scripts/analyze_repo.py path/to/repo -o out/analysis.json
 
 # 2. Write out/storyboard.json (Claude does this from the analysis; see
 #    references/storyboard.schema.json and references/section-guide.md)
 
 # 3. Validate, including that every path shown exists in the repo
-python scripts/validate_storyboard.py out/storyboard.json --repo path/to/repo
+python3 $S/scripts/validate_storyboard.py out/storyboard.json --repo path/to/repo
 
 # 4. Render the MP4, plus stills and a contact sheet for a visual check
 #    (--repo is needed when steps show code: the lines are read from the repo)
-python scripts/render.py out/storyboard.json --repo path/to/repo --frames
+python3 $S/scripts/render.py out/storyboard.json --repo path/to/repo --frames
 ```
 
 `render.py` options:
@@ -124,7 +149,7 @@ python scripts/render.py out/storyboard.json --repo path/to/repo --frames
 
 ### Narration
 
-Set `"narration": true` in the storyboard's `settings`. `scripts/voiceover.py` speaks each
+Set `"narration": true` in the storyboard's `settings`. `voiceover.py` speaks each
 sentence, joins them with short pauses and records when each one starts, so the captions
 switch with the voice. A section whose audio doesn't fit is lengthened, and one that
 would sit silent for more than 3 seconds after its last sentence is shortened.
@@ -142,7 +167,7 @@ directory and downloads the model, checking its SHA-256. Other English voices in
 English). To hear one before rendering:
 
 ```bash
-python scripts/voiceover.py --say "This is how the narration will sound." --voice am_michael -o sample.wav
+python3 $S/scripts/voiceover.py --say "This is how the narration will sound." --voice am_michael -o sample.wav
 ```
 
 To use a Python and model you already have, set `KOKORO_PYTHON` and `KOKORO_MODEL_DIR`.
@@ -151,7 +176,7 @@ prints a warning and renders with captions only.
 
 ### Colours
 
-`scripts/ui_theme.py` looks for the project's UI colours, strongest source first:
+`ui_theme.py` looks for the project's UI colours, strongest source first:
 
 - CSS custom properties, including light and dark blocks, Tailwind v4 `@theme`,
   shadcn/ui HSL values and `oklch()`, and Sass or Less variables, followed across files,
@@ -170,7 +195,7 @@ vendored and minified CSS, code highlighter and icon-font styles, partner logos 
 stock manifests of Vue CLI and Create React App are ignored. To see what a repo gives:
 
 ```bash
-python scripts/ui_theme.py path/to/repo
+python3 $S/scripts/ui_theme.py path/to/repo
 ```
 
 The theme lands in `analysis.json` as `theme` and in the storyboard as `settings.theme`,
@@ -183,6 +208,8 @@ sheet from `--frames` ends with a strip of the theme's colours.
 repo ──analyze_repo.py──▶ analysis.json ──Claude──▶ storyboard.json
      ──validate_storyboard.py──▶ render.py (Remotion) ──▶ out/*.mp4
 ```
+
+Everything below lives in [`skills/repo-explainer-video/`](skills/repo-explainer-video/).
 
 - **`scripts/analyze_repo.py`** lists files with `git ls-files` (respecting `.gitignore`)
   or a directory walk. It reports:
@@ -218,20 +245,23 @@ repo ──analyze_repo.py──▶ analysis.json ──Claude──▶ storyboa
   colors play back as designed), and reports the measured duration.
 
 ```
-SKILL.md                 instructions Claude follows
-scripts/                 analyze_repo.py, ui_theme.py, validate_storyboard.py, voiceover.py, render.py
-references/              storyboard schema and section-by-section guide
-assets/remotion/         the Remotion video template
-examples/                a storyboard, the video rendered from it, and its contact sheet
-tests/                   pytest suite (run by CI with lint, type check and a real render)
+.claude-plugin/marketplace.json   lets Claude Code install the skill as a plugin
+skills/repo-explainer-video/      the skill itself, the only folder that gets installed
+  SKILL.md                        instructions Claude follows
+  scripts/                        analyze_repo.py, ui_theme.py, validate_storyboard.py, voiceover.py, render.py
+  references/                     storyboard schema and section-by-section guide
+  assets/remotion/                the Remotion video template
+examples/                         a storyboard, the video rendered from it, and its contact sheet
+tests/                            pytest suite (run by CI with lint, type check and a real render)
 ```
 
 ## Development
 
 ```bash
-python -m pytest                                        # 189 tests, Python 3.8 to 3.13
-ruff check --select E,F,W,B --line-length 160 scripts tests
-cd assets/remotion && npm ci && npm run typecheck       # TypeScript
+python -m pytest                                        # Python 3.8 to 3.13
+ruff check --select E,F,W,B --line-length 160 skills tests
+claude plugin validate .                                # marketplace file
+cd skills/repo-explainer-video/assets/remotion && npm ci && npm run typecheck   # TypeScript
 ```
 
 The tests run the whole render pipeline with a stand-in for the Remotion CLI, so they
