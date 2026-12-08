@@ -1,178 +1,78 @@
 import React from "react";
 import { interpolate, useCurrentFrame } from "remotion";
+import { arrowHead, labelSpot, labelWidth, layout, quad, routeAll, shortPath, fitMono, type Rect } from "../graph";
 import { appear, fonts, useLook } from "../theme";
-import type { ArchEdge, ArchNode, Box, Section } from "../types";
+import type { Box, Section } from "../types";
 
 type Content = Extract<Section, { id: "architecture" }>["content"];
-type Rect = { x: number; y: number; w: number; h: number };
 
-/** Longest-path layer of each node, ignoring edges that close a cycle. */
-function layers(nodes: ArchNode[], edges: ArchEdge[]): number[] {
-  const index = new Map(nodes.map((n, i) => [n.id, i]));
-  const adj: number[][] = nodes.map(() => []);
-  for (const e of edges) {
-    const a = index.get(e.from);
-    const b = index.get(e.to);
-    if (a !== undefined && b !== undefined && a !== b) adj[a].push(b);
+const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
+/** Frames a packet takes to travel one edge once the diagram is built. */
+const TRIP = 48;
+
+type Node = Content["nodes"][number];
+/** Lines `text` wraps to at `fs` px in `width`, word by word, at about `em` of the font size a character. */
+function lines(text: string, width: number, fs: number, em: number) {
+  let n = 1;
+  let x = 0;
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const w = (word.length + (x ? 1 : 0)) * fs * em;
+    if (x && x + w > width) {
+      n++;
+      x = word.length * fs * em;
+    } else x += w;
   }
-  const state = nodes.map(() => 0);
-  const dag: number[][] = nodes.map(() => []);
-  const visit = (u: number) => {
-    state[u] = 1;
-    for (const v of adj[u]) {
-      if (state[v] === 1) continue; // back edge
-      dag[u].push(v);
-      if (state[v] === 0) visit(v);
-    }
-    state[u] = 2;
-  };
-  nodes.forEach((_, i) => state[i] === 0 && visit(i));
-  const layer = nodes.map(() => 0);
-  for (let k = 0; k < nodes.length; k++) {
-    dag.forEach((vs, u) => vs.forEach((v) => (layer[v] = Math.max(layer[v], layer[u] + 1))));
-  }
-  return layer;
+  return n;
 }
-
-/** Left-to-right columns by layer when that fits, else rows by layer, else a grid. */
-function layout(nodes: ArchNode[], edges: ArchEdge[], box: Box): Rect[] {
-  const layer = layers(nodes, edges);
-  const count = Math.max(...layer) + 1;
-  const groups: number[][] = Array.from({ length: count }, () => []);
-  layer.forEach((l, i) => groups[l].push(i));
-  const widest = Math.max(...groups.map((g) => g.length));
-  const rects: Rect[] = new Array(nodes.length);
-  const place = (i: number, cx: number, cy: number, w: number, h: number) => (rects[i] = { x: cx - w / 2, y: cy - h / 2, w, h });
-
-  if (count >= 2 && count <= 5 && widest <= 4) {
-    const colW = box.width / count;
-    const gap = count === 5 ? 110 : 150;
-    groups.forEach((g, c) => {
-      const rowH = box.height / g.length;
-      g.forEach((i, r) => place(i, colW * (c + 0.5), rowH * (r + 0.5), Math.min(380, colW - gap), Math.min(150, rowH - 36)));
-    });
-  } else if (count >= 2 && count <= 3 && widest <= 6) {
-    const rowH = box.height / count;
-    groups.forEach((g, r) => {
-      const colW = box.width / g.length;
-      g.forEach((i, c) => place(i, colW * (c + 0.5), rowH * (r + 0.5), Math.min(400, colW - 40), Math.min(150, rowH - 90)));
-    });
-  } else {
-    const cols = Math.min(4, nodes.length);
-    const rows = Math.ceil(nodes.length / cols);
-    const cellW = box.width / cols;
-    const cellH = box.height / rows;
-    nodes.forEach((_, i) => place(i, cellW * ((i % cols) + 0.5), cellH * (Math.floor(i / cols) + 0.5), Math.min(400, cellW - 90), Math.min(150, cellH - 90)));
-  }
-  return rects;
-}
-
-type Pt = { x: number; y: number };
-const center = (r: Rect): Pt => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
-
-/** Point where the line from the centre of `r` towards `t` leaves `r`, plus a gap. */
-function exitPoint(r: Rect, t: Pt, gap: number): Pt {
-  const c = center(r);
-  const dx = t.x - c.x;
-  const dy = t.y - c.y;
-  const k = Math.min(dx ? r.w / 2 / Math.abs(dx) : Infinity, dy ? r.h / 2 / Math.abs(dy) : Infinity);
-  const len = Math.hypot(dx, dy) || 1;
-  return { x: c.x + dx * k + (dx / len) * gap, y: c.y + dy * k + (dy / len) * gap };
-}
-
-const quad = (a: Pt, c: Pt, b: Pt, t: number): Pt => ({
-  x: (1 - t) ** 2 * a.x + 2 * (1 - t) * t * c.x + t ** 2 * b.x,
-  y: (1 - t) ** 2 * a.y + 2 * (1 - t) * t * c.y + t ** 2 * b.y,
-});
-
-/** Route an edge as a straight line, or a curve bent around any node it would cross. */
-function route(ra: Rect, rb: Rect, others: Rect[]) {
-  const ca = center(ra);
-  const cb = center(rb);
-  const len = Math.hypot(cb.x - ca.x, cb.y - ca.y) || 1;
-  const n = { x: -(cb.y - ca.y) / len, y: (cb.x - ca.x) / len };
-  const hits = (c: Pt) => {
-    const a = exitPoint(ra, c, 8);
-    const b = exitPoint(rb, c, 14);
-    for (let i = 1; i < 20; i++) {
-      const p = quad(a, c, b, i / 20);
-      if (others.some((r) => p.x > r.x - 12 && p.x < r.x + r.w + 12 && p.y > r.y - 12 && p.y < r.y + r.h + 12)) return true;
-    }
-    return false;
-  };
-  const mid = { x: (ca.x + cb.x) / 2, y: (ca.y + cb.y) / 2 };
-  let c = mid;
-  for (const off of [0, 150, -150, 280, -280]) {
-    const cand = { x: mid.x + n.x * off, y: mid.y + n.y * off };
-    if (!hits(cand)) {
-      c = cand;
-      break;
-    }
-  }
-  const a = exitPoint(ra, c, 8);
-  const b = exitPoint(rb, c, 14);
-  const pts = Array.from({ length: 21 }, (_, i) => quad(a, c, b, i / 20));
-  const length = pts.slice(1).reduce((s, p, i) => s + Math.hypot(p.x - pts[i].x, p.y - pts[i].y), 0);
-  return { a, c, b, length, middle: quad(a, c, b, 0.5) };
-}
-
-/** Keep the end of a long path ("…/url_safe.py") so the file name stays visible. */
-function shortPath(path: string, maxChars: number) {
-  if (path.length <= maxChars) return path;
-  const parts = path.replace(/\/$/, "").split("/");
-  let out = parts.pop()! + (path.endsWith("/") ? "/" : "");
-  while (parts.length && parts[parts.length - 1].length + out.length + 3 <= maxChars) out = `${parts.pop()}/${out}`;
-  return `…/${out}`;
+/** Height a node needs at width `w`: its label, then its detail and path when asked for. */
+export function nodeHeight(n: Node, w: number, detail = true, path = true) {
+  const fs = w < 320 ? 32 : 36;
+  let h = 16 + 8 + lines(n.label, w - 32, fs, 0.58) * fs * 1.12;
+  if (detail && n.detail) h += 6 + lines(n.detail, w - 32, 25, 0.5) * 30;
+  if (path && n.path) h += 6 + 30;
+  return Math.ceil(h);
 }
 
 export const Architecture: React.FC<{ content: Content; box: Box; frames: number }> = ({ content, box, frames }) => {
   const { colors, pick, tinted } = useLook();
   const frame = useCurrentFrame();
   const { nodes, edges } = content;
-  const rects = layout(nodes, edges, box);
+  // room between columns for the longest edge label, so labels sit beside their arrows
+  const minGap = Math.max(0, ...edges.map((e) => labelWidth(e.label) + 16));
+  const rects = layout(nodes.map((n) => n.id), edges, box, (i, w, h) => {
+    const nw = Math.min(440, w);
+    return { w: nw, h: Math.min(h, Math.max(120, nodeHeight(nodes[i], nw))) };
+  }, false, minGap);
   const index = new Map(nodes.map((n, i) => [n.id, i]));
-  const step = Math.min(30, (frames * 0.55) / nodes.length);
+  const step = Math.min(30, (frames * 0.5) / nodes.length);
   const nodeStart = (i: number) => 6 + i * step;
-  const placed: Rect[] = []; // edge labels already positioned, so later ones avoid them
+  const built = nodeStart(nodes.length - 1) + 30;
+  const placed: Rect[] = [];
+
+  const curves = routeAll(rects, edges.map((e) => [index.get(e.from)!, index.get(e.to)!]), box);
+  const routed = edges.map((e, k) => {
+    const a = index.get(e.from)!;
+    const b = index.get(e.to)!;
+    const r = curves[k];
+    const lw = labelWidth(e.label);
+    const spot = e.label ? labelSpot(r, lw, [...rects, ...placed], box, curves) : null;
+    if (spot) placed.push({ x: spot.x - lw / 2, y: spot.y - 20, w: lw, h: 40 });
+    const start = Math.max(nodeStart(a), nodeStart(b)) + 10;
+    return { e, a, b, r, spot, p: interpolate(frame, [start, start + 16], [0, 1], clamp) };
+  });
 
   return (
     <div style={{ position: "relative", width: box.width, height: box.height }}>
       <svg width={box.width} height={box.height} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
-        {edges.map((e, k) => {
-          const a = index.get(e.from)!;
-          const b = index.get(e.to)!;
-          const { a: p1, c, b: p2, length, middle } = route(rects[a], rects[b], rects.filter((_, i) => i !== a && i !== b));
-          const start = Math.max(nodeStart(a), nodeStart(b)) + 10;
-          const p = interpolate(frame, [start, start + 16], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
-          const tl = Math.hypot(p2.x - c.x, p2.y - c.y) || 1;
-          const ux = (p2.x - c.x) / tl;
-          const uy = (p2.y - c.y) / tl;
-          const head = `${p2.x},${p2.y} ${p2.x - ux * 22 - uy * 11},${p2.y - uy * 22 + ux * 11} ${p2.x - ux * 22 + uy * 11},${p2.y - uy * 22 - ux * 11}`;
-          // place the label beside the line (upper side first), clear of every node and earlier label
-          const lw = (e.label?.length ?? 0) * 11 + 28;
-          let nx = -uy;
-          let ny = ux;
-          if (ny > 0 || (ny === 0 && nx > 0)) [nx, ny] = [-nx, -ny];
-          const off = Math.abs(nx) * (lw / 2) + Math.abs(ny) * 20 + 6;
-          const clear = (x: number, y: number) =>
-            ![...rects, ...placed].some((r) => x + lw / 2 > r.x - 6 && x - lw / 2 < r.x + r.w + 6 && y + 18 > r.y - 6 && y - 18 < r.y + r.h + 6);
-          const spot = [0, 40, 80, 120].flatMap((d) => [off + d, -(off + d)])
-            .map((o) => ({ x: middle.x + nx * o, y: middle.y + ny * o }))
-            .find((s) => clear(s.x, s.y)) ?? { x: middle.x + nx * off, y: middle.y + ny * off };
-          const lx = spot.x;
-          const ly = spot.y;
-          if (e.label) placed.push({ x: lx - lw / 2, y: ly - 18, w: lw, h: 36 });
+        {routed.map(({ a, r, p }, k) => {
+          // after the build, data keeps flowing along every edge, one after another
+          const t = frame - built - k * 9;
+          const dot = t >= 0 ? quad(r.a, r.c, r.b, (t % TRIP) / TRIP) : null;
           return (
             <g key={k} opacity={p > 0 ? 1 : 0}>
-              <path d={`M ${p1.x} ${p1.y} Q ${c.x} ${c.y} ${p2.x} ${p2.y}`} fill="none" stroke={pick(a)} strokeWidth={5} strokeDasharray={length} strokeDashoffset={length * (1 - p)} />
-              <polygon points={head} fill={pick(a)} opacity={p > 0.9 ? 1 : 0} />
-              {e.label ? (
-                <foreignObject x={lx - 150} y={ly - 20} width={300} height={40} opacity={p}>
-                  <div style={{ display: "flex", justifyContent: "center" }}>
-                    <span style={{ fontSize: 22, lineHeight: "30px", color: colors.text, fontWeight: 600, background: colors.overlay, border: `2px solid ${pick(a)}`, padding: "0 12px", borderRadius: 8 }}>{e.label}</span>
-                  </div>
-                </foreignObject>
-              ) : null}
+              <path d={`M ${r.a.x} ${r.a.y} Q ${r.c.x} ${r.c.y} ${r.b.x} ${r.b.y}`} fill="none" stroke={pick(a)} strokeWidth={5} strokeDasharray={r.length} strokeDashoffset={r.length * (1 - p)} />
+              <polygon points={arrowHead(r)} fill={pick(a)} opacity={p > 0.9 ? 1 : 0} />
+              {dot ? <circle cx={dot.x} cy={dot.y} r={11} fill={pick(a)} stroke={colors.surface} strokeWidth={3} style={{ filter: `drop-shadow(0 0 10px ${pick(a)})` }} /> : null}
             </g>
           );
         })}
@@ -181,6 +81,9 @@ export const Architecture: React.FC<{ content: Content; box: Box; frames: number
         const r = rects[i];
         const start = nodeStart(i);
         const active = frame >= start && frame < start + step + 10;
+        const narrow = r.w < 320;
+        const withPath = r.h >= nodeHeight(n, r.w) - 4;
+        const withDetail = withPath || r.h >= nodeHeight(n, r.w, true, false) - 4;
         return (
           <div
             key={n.id}
@@ -202,14 +105,26 @@ export const Architecture: React.FC<{ content: Content; box: Box; frames: number
               ...appear(frame, start),
             }}
           >
-            <div style={{ fontSize: r.w < 260 ? 26 : 30, fontWeight: 800, lineHeight: 1.15 }}>{n.label}</div>
-            {n.detail && r.h >= 110 ? <div style={{ fontSize: 21, color: colors.muted, marginTop: 6, lineHeight: 1.2 }}>{n.detail}</div> : null}
-            {n.path ? (
-              <div style={{ fontFamily: fonts.mono, fontSize: 18, color: pick(i), marginTop: 6, whiteSpace: "nowrap" }}>{shortPath(n.path, Math.floor((r.w - 32) / 11))}</div>
-            ) : null}
+            <div style={{ fontSize: narrow ? 32 : 36, fontWeight: 800, lineHeight: 1.12 }}>{n.label}</div>
+            {n.detail && withDetail ? <div style={{ fontSize: 25, color: colors.muted, marginTop: 6, lineHeight: 1.2 }}>{n.detail}</div> : null}
+            {n.path && withPath ? (() => {
+              const shown = shortPath(n.path, Math.floor((r.w - 32) / 13.2));
+              return <div style={{ fontFamily: fonts.mono, fontSize: fitMono(shown, r.w - 32), color: pick(i), marginTop: 6, whiteSpace: "nowrap", overflow: "hidden", maxWidth: "100%", fontWeight: 700 }}>{shown}</div>;
+            })() : null}
           </div>
         );
       })}
+      {routed.map(({ e, a, spot, p }, k) => (spot ? <EdgeLabel key={k} text={e.label!} at={spot} color={pick(a)} opacity={p} /> : null))}
+    </div>
+  );
+};
+
+/** An edge label, drawn above the nodes so nothing can hide it. */
+export const EdgeLabel: React.FC<{ text: string; at: { x: number; y: number }; color: string; opacity: number }> = ({ text, at, color, opacity }) => {
+  const { colors } = useLook();
+  return (
+    <div style={{ position: "absolute", left: at.x - 200, top: at.y - 20, width: 400, height: 40, display: "flex", justifyContent: "center", alignItems: "center", opacity }}>
+      <span style={{ fontSize: 22, lineHeight: "32px", color: colors.text, fontWeight: 700, background: colors.overlay, border: `2px solid ${color}`, padding: "0 12px", borderRadius: 8, whiteSpace: "nowrap" }}>{text}</span>
     </div>
   );
 };

@@ -102,7 +102,7 @@ def test_cli_ok_and_invalid(tmp_path, demo_repo):
     good = tmp_path / "good.json"
     good.write_text(json.dumps(minimal_storyboard()))
     r = run_cli(str(good), "--repo", demo_repo)
-    assert r.returncode == 0 and r.stdout.startswith("OK: 3 sections")
+    assert r.returncode == 0 and r.stdout.startswith("OK: quick video, 3 sections")
 
     bad = tmp_path / "bad.json"
     bad.write_text(json.dumps(mutate(lambda sb: sb["sections"].reverse())))
@@ -135,3 +135,193 @@ def test_section_order_constant_matches_schema():
 
 def test_root_path():
     assert os.path.isfile(os.path.join(ROOT, "SKILL.md"))
+
+
+# --- quick and deep modes, captions, code excerpts and the new sections -------------------
+
+def code_storyboard(code, mode="quick"):
+    """minimal_storyboard plus a how-it-works step that shows code."""
+    sb = minimal_storyboard()
+    sb["settings"].update(targetSeconds=40, mode=mode)
+    sb["sections"].insert(2, {
+        "id": "how-it-works", "title": "How It Works", "durationSeconds": 10,
+        "narration": "The app loads its settings.",
+        "content": {"flow": "Starting up", "steps": [{"label": "Load settings", "why": "One place for config", "code": code},
+                                                    {"label": "Serve"}]}})
+    return sb
+
+
+@pytest.fixture
+def code_repo(tmp_path):
+    return write_files(tmp_path / "code", {
+        "src/app.py": "".join(f"line_{n} = {n}\n" for n in range(1, 31)),
+        "src/db.py": "",
+        "src/blank.py": "x = 1\n\n\n\n",
+    })
+
+
+def test_code_step_inside_the_file_is_valid(code_repo):
+    sb = code_storyboard({"path": "src/app.py", "from": 3, "to": 14, "focus": [5, 7]})
+    assert errors_for(sb, code_repo) == []
+
+
+@pytest.mark.parametrize("code,needle", [
+    ({"path": "src/app.py", "from": 9, "to": 3}, "is before 'from'"),
+    ({"path": "src/app.py", "from": 1, "to": 17}, "17 lines; show at most 16"),
+    ({"path": "src/app.py", "from": 3, "to": 10, "focus": [2, 4]}, "must be inside 3-10"),
+    ({"path": "src/app.py", "from": 3, "to": 10, "focus": [6, 5]}, "must be inside 3-10"),
+    ({"path": "src/app.py", "from": 25, "to": 35}, "has 30 lines; 25-35 is past the end"),
+    ({"path": "src/blank.py", "from": 2, "to": 4}, "are blank"),
+    ({"path": "src/nope.py", "from": 1, "to": 3}, "'src/nope.py' does not exist"),
+])
+def test_bad_code_ranges_are_reported(code_repo, code, needle):
+    errors = errors_for(code_storyboard(code), code_repo)
+    assert any(needle in e for e in errors), errors
+
+
+def test_binary_file_is_not_shown_as_code(code_repo):
+    with open(os.path.join(code_repo, "src", "logo.png"), "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n\x00\x00\xff\xfe" * 20)
+    errors = errors_for(code_storyboard({"path": "src/logo.png", "from": 1, "to": 2}), code_repo)
+    assert any("is not a text file" in e for e in errors), errors
+
+
+def test_code_must_be_whole_line_numbers():
+    errors = errors_for(code_storyboard({"path": "src/app.py", "from": 1.5, "to": 3}))
+    assert any("must be a whole number" in e for e in errors), errors
+
+
+def test_caption_sentences_must_fit_two_lines():
+    long = "This sentence keeps going and going with many small words, so many that it cannot fit on the two caption lines a viewer can read at once."
+    sb = mutate(lambda sb: sb["sections"][0].update(narration=long))
+    errors = errors_for(sb)
+    assert any("sentence too long for a caption" in e for e in errors), errors
+    sb["settings"]["captions"] = False  # without captions only the pace matters
+    assert errors_for(sb) == []
+
+
+def test_quick_video_is_at_most_three_minutes():
+    sb = mutate(lambda sb: sb["settings"].update(targetSeconds=300))
+    errors = errors_for(sb)
+    assert any("a quick video is 30-180s long" in e and "set settings.mode to \"deep\"" in e for e in errors), errors
+
+
+def test_deep_video_is_at_least_four_minutes():
+    sb = mutate(lambda sb: sb["settings"].update(mode="deep"))
+    assert any("a deep video is 240-600s long" in e for e in errors_for(sb))
+
+
+def test_quick_sections_are_at_most_forty_seconds():
+    sb = mutate(lambda sb: (sb["settings"].update(targetSeconds=60), sb["sections"][0].update(durationSeconds=40.5),
+                            sb["sections"][1].update(durationSeconds=9.5), sb["sections"][2].update(durationSeconds=10)))
+    assert any("longer than the 40s a quick video allows" in e for e in errors_for(sb))
+
+
+def deep_storyboard(flows=2):
+    sb = minimal_storyboard()
+    sb["settings"].update(targetSeconds=240, mode="deep")
+    sb["sections"][0]["durationSeconds"] = 60
+    sb["sections"][1]["durationSeconds"] = 60
+    for k in range(flows):
+        sb["sections"].insert(2 + k, {
+            "id": "how-it-works", "title": f"Flow {k + 1}", "durationSeconds": 50 / flows,
+            "narration": "First this happens. Then that happens.",
+            "content": {"flow": f"Flow {k + 1}", "steps": [{"label": "First"}, {"label": "Then"}]}})
+    sb["sections"][-1]["durationSeconds"] = 70
+    return sb
+
+
+def test_deep_video_traces_up_to_three_flows():
+    assert errors_for(deep_storyboard(3)) == []
+    assert any("traces at most 3 flow(s)" in e for e in errors_for(deep_storyboard(4)))
+    quick = deep_storyboard(2)
+    quick["settings"].update(mode="quick", targetSeconds=180)
+    for s in quick["sections"]:
+        s["durationSeconds"] = 180 / len(quick["sections"])
+    assert any("a quick video traces at most 1 flow(s)" in e for e in errors_for(quick))
+
+
+def test_new_sections_are_valid_and_checked(demo_repo):
+    sb = deep_storyboard(1)
+    sb["sections"][3:3] = [
+        {"id": "design-choices", "title": "Design Choices", "durationSeconds": 10, "narration": "One. Two.",
+         "content": {"choices": [{"choice": "A", "why": "Because", "tradeoff": "Cost"}, {"choice": "B", "why": "Also"}]}},
+    ]
+    sb["sections"][2:2] = [
+        {"id": "data-model", "title": "Data Model", "durationSeconds": 10, "narration": "Users own posts.",
+         "content": {"entities": [{"id": "user", "name": "User", "path": "src/db.py", "fields": [{"name": "id", "type": "int", "key": True}]},
+                                  {"id": "post", "name": "Post", "fields": [{"name": "author"}]}],
+                     "relations": [{"from": "post", "to": "user", "label": "author"}]}},
+    ]
+    sb["sections"].append({"id": "changes", "title": "Where to Start", "durationSeconds": 10, "narration": "Edit the app. Edit the db.",
+                           "content": {"items": [{"goal": "Change the app", "path": "src/app.py"},
+                                                 {"goal": "Change the db", "path": "src/db.py", "hint": "tables"}]}})
+    sb["sections"][-2]["durationSeconds"] = 40
+    assert errors_for(sb, demo_repo) == []
+    sb["sections"][2]["content"]["relations"].append({"from": "post", "to": "comment"})
+    sb["sections"][-1]["content"]["items"][0]["path"] = "src/gone.py"
+    errors = errors_for(sb, demo_repo)
+    assert any("'comment' is not an entity id" in e for e in errors), errors
+    assert any("'src/gone.py' does not exist" in e for e in errors), errors
+
+
+def test_split_patterns_agree():
+    import render
+    import voiceover
+    assert vs.SPLIT.pattern == voiceover.SPLIT.pattern == render.SPLIT.pattern
+
+
+def watch_and_recap_storyboard():
+    """The minimal storyboard with design choices, watch-outs and a recap, in order."""
+    sb = minimal_storyboard()
+    sb["settings"]["targetSeconds"] = 60
+    sb["sections"][2:2] = [
+        {"id": "design-choices", "title": "Design Choices", "durationSeconds": 10, "narration": "Plain files. One process.",
+         "content": {"choices": [
+             {"choice": "Plain files", "why": "No setup", "code": {"path": "src/db.py", "from": 1, "to": 2}},
+             {"choice": "One process", "why": "Simple to run"}]}},
+        {"id": "watch-outs", "title": "Watch Outs", "durationSeconds": 10, "narration": "Writes can race. Errors are swallowed.",
+         "content": {"items": [
+             {"issue": "Writes can race", "impact": "Two writers can lose an update.", "fix": "Take a file lock.",
+              "code": {"path": "src/db.py", "from": 2, "to": 3, "focus": [3, 3]}},
+             {"issue": "Errors are swallowed", "impact": "A failed write looks like success."}]}},
+    ]
+    sb["sections"].append({"id": "recap", "title": "Recap", "durationSeconds": 10, "narration": "The app is small. The db is a file. Go read it.",
+                           "content": {"points": ["The app is small", "The db is a file"], "next": "Start in src/app.py.",
+                                       "link": "https://github.com/demo/demo"}})
+    return sb
+
+
+@pytest.fixture
+def small_repo(tmp_path):
+    return write_files(tmp_path / "small", {"src/app.py": "print(1)\n", "src/db.py": "import json\ndef save(x):\n    open('db').write(x)\n"})
+
+
+def test_watch_outs_and_recap_are_valid(small_repo):
+    assert errors_for(watch_and_recap_storyboard(), small_repo) == []
+
+
+def test_watch_outs_and_recap_follow_the_order():
+    sb = watch_and_recap_storyboard()
+    sb["sections"].insert(0, sb["sections"].pop())  # recap first
+    assert any("must follow this order" in e for e in errors_for(sb))
+    sb = watch_and_recap_storyboard()
+    sb["sections"][2], sb["sections"][3] = sb["sections"][3], sb["sections"][2]  # watch-outs before design-choices
+    assert any("must follow this order" in e for e in errors_for(sb))
+
+
+@pytest.mark.parametrize("change,needle", [
+    (lambda sb: sb["sections"][3]["content"]["items"][0].update(code={"path": "src/db.py", "from": 2, "to": 9}), "has 3 lines"),
+    (lambda sb: sb["sections"][3]["content"]["items"][0].update(code={"path": "src/gone.py", "from": 1, "to": 2}), "'src/gone.py' does not exist"),
+    (lambda sb: sb["sections"][2]["content"]["choices"][0]["code"].update(to=99), "has 3 lines"),
+    (lambda sb: sb["sections"][3]["content"]["items"][0].update(issue="x" * 60), "max 48"),
+    (lambda sb: sb["sections"][3]["content"].update(items=[]), "at least 1"),
+    (lambda sb: sb["sections"][-1]["content"].update(points=["only one"]), "at least 2"),
+    (lambda sb: sb["sections"][-1]["content"].update(link="http://example.com/x"), "link"),
+    (lambda sb: sb["sections"][-1]["content"].update(link="https://user@example.com/x"), "link"),
+])
+def test_watch_outs_and_recap_are_checked(small_repo, change, needle):
+    sb = watch_and_recap_storyboard()
+    change(sb)
+    errors = errors_for(sb, small_repo)
+    assert any(needle in e for e in errors), errors

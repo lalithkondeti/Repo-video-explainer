@@ -8,7 +8,8 @@ export const HEIGHT = 1080;
 /** Every section opens with a 1.5 s title card. */
 export const TITLE_FRAMES = 45;
 export const MARGIN_X = 110;
-export const CONTENT_TOP = 130;
+/** Content starts below the chapter header. */
+export const CONTENT_TOP = 150;
 
 export const fonts = {
   sans: "Inter, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif",

@@ -269,7 +269,9 @@ def test_kokoro_is_the_default_voice(tmp_path, env, kokoro):
     # 5 words, a 0.25 s pause, then 3 words, at 0.5 s a word
     assert first["sentenceTimes"] == [[0, 2.5], [2.75, 4.25]] and first["audioSeconds"] == 4.25
     assert [len(s["sentenceTimes"]) for s in props["sections"]] == [2, 1, 1]
-    assert [s["durationSeconds"] for s in props["sections"]] == [10, 10, 10]
+    # no dead air: each section ends 1.5 s after its voice (4 s at least)
+    assert [s["durationSeconds"] for s in props["sections"]] == [5.8, 4.5, 4.5]
+    assert "overview voiceover is 4.2s; section shortened from 10s to 5.8s" in r.stdout
 
 
 def test_long_voiceover_extends_its_section(tmp_path, env, kokoro):
@@ -366,3 +368,157 @@ def test_tts_failure_falls_back_to_captions(tmp_path, env):
     assert "WARNING: voiceover failed" in r.stdout
     props = json.loads((env[2] / "props.json").read_text())
     assert all("audio" not in s for s in props["sections"])
+
+
+# --- code excerpts and paced stills ------------------------------------------------------
+
+def code_section(narration="Read the file. Parse it. Print it.", seconds=12.0):
+    return {"id": "how-it-works", "title": "How It Works", "durationSeconds": seconds, "narration": narration,
+            "content": {"flow": "Running", "steps": [
+                {"label": "Read", "code": {"path": "src/app.py", "from": 2, "to": 3, "focus": [2, 2]}},
+                {"label": "Parse"},
+                {"label": "Print", "code": {"path": "web/ui.tsx", "from": 1, "to": 1}}]}}
+
+
+def test_add_code_reads_lines_and_language(make_repo):
+    repo = make_repo({"src/app.py": "import os\ndef main():\n\tprint(os.name)\n", "web/ui.tsx": "export const A = () => <b/>;\n"})
+    sb = minimal_storyboard()
+    sb["sections"].insert(2, code_section())
+    filled = render_py.add_code(sb, repo)
+    steps = filled["sections"][2]["content"]["steps"]
+    assert steps[0]["code"]["lines"] == ["def main():", "\tprint(os.name)"]
+    assert steps[0]["code"]["language"] == "python"
+    assert steps[2]["code"] == {"path": "web/ui.tsx", "from": 1, "to": 1, "lines": ["export const A = () => <b/>;"], "language": "tsx"}
+    assert "code" not in steps[1]
+    assert "lines" not in sb["sections"][2]["content"]["steps"][0]["code"]  # the input is left as it was
+
+
+def test_add_code_needs_the_repo():
+    sb = minimal_storyboard()
+    sb["sections"].insert(2, code_section())
+    with pytest.raises(SystemExit) as e:
+        render_py.add_code(sb, None)
+    assert "pass --repo" in str(e.value)
+
+
+def test_unknown_extension_has_no_language(make_repo):
+    repo = make_repo({"src/app.py": "a\nb\nc\n", "web/ui.tsx": "x\n"})
+    sb = minimal_storyboard()
+    section = code_section()
+    section["content"]["steps"][0]["code"]["path"] = "src/app.weird"
+    sb["sections"].insert(2, section)
+    with open(os.path.join(repo, "src", "app.weird"), "w") as f:
+        f.write("a\nb\nc\n")
+    filled = render_py.add_code(sb, repo)
+    assert "language" not in filled["sections"][2]["content"]["steps"][0]["code"]
+
+
+def test_items_follow_the_sentences_by_word_count():
+    # 3 sentences of 2, 2 and 4 words spread over the content time (12 s - 1.3 s title - 4 frames)
+    s = code_section("One two. Three four. Five six seven eight.")
+    span = 12 - render_py.CONTENT_START - 4 / 30
+    starts = render_py.item_starts(s, 3)
+    assert starts[0] == render_py.CONTENT_START
+    assert starts[1] == pytest.approx(render_py.CONTENT_START + span * 2 / 8)
+    assert starts[2] == pytest.approx(render_py.CONTENT_START + span * 4 / 8)
+
+
+def test_items_follow_the_voice_when_it_is_timed():
+    s = code_section()
+    s["sentenceTimes"] = [[1.3, 3.0], [4.5, 6.0], [7.25, 9.0]]
+    assert render_py.item_starts(s, 3) == [1.3, 4.5, 7.25]
+
+
+def test_fewer_sentences_than_items_share_them_out():
+    # 2 sentences of 2 words each, 3 items: each item gets a third of the time, none is skipped
+    s = code_section("Everything happens. Then ends.")
+    span = 12 - render_py.CONTENT_START - 4 / 30
+    starts = render_py.item_starts(s, 3)
+    assert starts == pytest.approx([render_py.CONTENT_START + span * k / 3 for k in range(3)])
+
+
+def test_one_still_per_step_and_one_per_plain_section():
+    s = code_section()
+    times = render_py.still_times(s)
+    starts = render_py.item_starts(s, 3)
+    assert len(times) == 3
+    ends = starts[1:] + [12.0]
+    for k, t in enumerate(times):
+        assert starts[k] < t < ends[k]
+    overview = minimal_storyboard()["sections"][0]
+    assert render_py.still_times(overview) == [pytest.approx(1.5 + 8.5 * 0.9)]
+
+
+def test_frames_are_named_per_step(tmp_path, env, make_repo):
+    repo = make_repo({"src/app.py": "import os\ndef main():\n    pass\n", "src/db.py": "", "web/ui.tsx": "x\n"})
+    sb = minimal_storyboard()
+    sb["settings"]["targetSeconds"] = 42
+    sb["sections"].insert(2, code_section())
+    r, out = render(tmp_path, env, sb, "--frames", "--repo", repo)
+    assert r.returncode == 0, r.stdout + r.stderr
+    frames = sorted(os.listdir(out.parent / "frames"))
+    assert frames == ["01-overview.png", "02-architecture.png", "03-how-it-works-1.png", "03-how-it-works-2.png",
+                      "03-how-it-works-3.png", "04-get-started.png", "contact-sheet.png"]
+    _, _, work = env
+    props = json.loads((work / "props.json").read_text())
+    assert props["sections"][2]["content"]["steps"][0]["code"]["lines"] == ["def main():", "    pass"]
+
+
+def watch_outs_section():
+    return {"id": "watch-outs", "title": "Watch Outs", "durationSeconds": 12, "narration": "Writes can race. Errors vanish.",
+            "content": {"items": [
+                {"issue": "Writes can race", "impact": "Updates get lost.", "code": {"path": "src/app.py", "from": 1, "to": 2}},
+                {"issue": "Errors vanish", "impact": "Failures look fine."}]}}
+
+
+def test_add_code_fills_design_choices_and_watch_outs(make_repo):
+    repo = make_repo({"src/app.py": "import os\ndef main():\n    pass\n"})
+    sb = minimal_storyboard()
+    sb["sections"][2:2] = [
+        {"id": "design-choices", "title": "Design Choices", "durationSeconds": 10, "narration": "Plain. Simple.",
+         "content": {"choices": [{"choice": "Plain", "why": "Easy", "code": {"path": "src/app.py", "from": 2, "to": 3}},
+                                 {"choice": "Simple", "why": "Fast"}]}},
+        watch_outs_section(),
+    ]
+    filled = render_py.add_code(sb, repo)
+    assert filled["sections"][2]["content"]["choices"][0]["code"]["lines"] == ["def main():", "    pass"]
+    assert filled["sections"][3]["content"]["items"][0]["code"]["lines"] == ["import os", "def main():"]
+    assert filled["sections"][3]["content"]["items"][0]["code"]["language"] == "python"
+    with pytest.raises(SystemExit) as e:
+        render_py.add_code(sb, None)
+    assert "pass --repo" in str(e.value)
+
+
+def test_one_still_per_watch_out():
+    s = watch_outs_section()
+    times = render_py.still_times(s)
+    starts = render_py.item_starts(s, 2)
+    assert len(times) == 2
+    assert starts[0] < times[0] < starts[1] < times[1] < 12
+
+
+def recap_section(narration):
+    return {"id": "recap", "title": "Recap", "durationSeconds": 12, "narration": narration,
+            "content": {"points": ["One thing", "Another thing"], "next": "Read the code."}}
+
+
+def test_recap_closing_card_follows_an_extra_sentence():
+    s = recap_section("One thing matters. Another thing too. Now go read it.")
+    starts = render_py.item_starts(s, 3)
+    assert render_py.recap_close(s) == pytest.approx(starts[2])
+    points, closing = render_py.still_times(s)
+    assert starts[1] < points < starts[2] < closing < 12
+
+
+def test_recap_closing_card_takes_the_last_seconds_without_one():
+    s = recap_section("One thing matters. Another thing too.")
+    assert render_py.recap_close(s) == pytest.approx(9.0)
+    s["durationSeconds"] = 4.5  # too short for 3 s: the last point still gets 1.5 s
+    assert render_py.recap_close(s) == pytest.approx(render_py.item_starts(s, 2)[1] + 1.5)
+
+
+def test_recap_points_and_closing_card_follow_their_own_sentences():
+    # 4 sentences, 2 points: the points take sentences 1 and 2, the closing card sentence 3
+    s = recap_section("One thing matters. Another thing too. Now go read it. Then build something.")
+    sentences = render_py.item_starts(s, 4)
+    assert render_py.recap_close(s) == pytest.approx(sentences[2])
