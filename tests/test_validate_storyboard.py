@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 import pytest
-from conftest import EXAMPLES, ROOT, SCRIPTS, load_example, minimal_storyboard, write_files
+from conftest import EXAMPLES, SCRIPTS, SKILL, load_example, minimal_storyboard, write_files
 
 import validate_storyboard as vs
 
@@ -134,7 +134,7 @@ def test_section_order_constant_matches_schema():
 
 
 def test_root_path():
-    assert os.path.isfile(os.path.join(ROOT, "SKILL.md"))
+    assert os.path.isfile(os.path.join(SKILL, "SKILL.md"))
 
 
 # --- quick and deep modes, captions, code excerpts and the new sections -------------------

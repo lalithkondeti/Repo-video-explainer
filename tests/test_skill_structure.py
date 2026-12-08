@@ -1,18 +1,21 @@
-"""Checks that the skill is laid out the way Claude Code expects, and that the
-pieces that must agree with each other (Python, schema, TypeScript) do."""
+"""Checks that the repo and the skill are laid out the way Claude Code expects, and
+that the pieces that must agree with each other (Python, schema, TypeScript) do."""
 import json
 import os
 import re
 
 import pytest
-from conftest import ROOT
+import subprocess
+
+from conftest import ROOT, SKILL
 
 import render
 import validate_storyboard as vs
 
 
-def read(rel):
-    with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
+def read(rel, base=SKILL):
+    """A file of the skill, or of the repo with base=ROOT."""
+    with open(os.path.join(base, rel), encoding="utf-8") as f:
         return f.read()
 
 
@@ -51,19 +54,65 @@ def test_frontmatter_is_valid_yaml():
     assert data == frontmatter()[0]
 
 
-@pytest.mark.parametrize("doc", ["SKILL.md", "README.md"])
-def test_paths_mentioned_in_docs_exist(doc):
-    text = read(doc)
-    paths = set(re.findall(r"`((?:scripts|references|assets|examples)/[\w./-]+)`", text))
-    paths |= set(re.findall(r"\]\(((?:scripts|references|assets|examples)/[\w./-]*)\)", text))
-    assert paths, "expected the doc to point at skill files"
+@pytest.mark.parametrize("doc, base, dirs", [
+    ("SKILL.md", SKILL, "scripts|references|assets"),
+    ("references/section-guide.md", SKILL, "scripts|references|assets"),
+    ("README.md", ROOT, "skills|examples|tests|\\.claude-plugin|\\.github"),
+])
+def test_paths_mentioned_in_docs_exist(doc, base, dirs):
+    text = read(doc, base)
+    found = re.findall(r"(?:`|\]\(|\$\{CLAUDE_SKILL_DIR\}/)((?:%s)/[\w./-]*)" % dirs, text)
+    paths = {p.rstrip("/.") for p in found}
+    assert paths, "expected the doc to point at files"
     for p in paths:
-        assert os.path.exists(os.path.join(ROOT, p)), f"{doc} mentions {p}, which does not exist"
+        assert os.path.exists(os.path.join(base, p)), f"{doc} mentions {p}, which does not exist"
+
+
+def test_skill_md_runs_scripts_from_the_skill_dir():
+    """Commands must work from any working directory, so they use ${CLAUDE_SKILL_DIR}."""
+    commands = re.findall(r"^python3? (.+)$", read("SKILL.md"), re.M)
+    assert commands
+    for cmd in commands:
+        assert cmd.startswith('"${CLAUDE_SKILL_DIR}/scripts/'), cmd
+
+
+def tracked(path=""):
+    out = subprocess.run(["git", "ls-files", *([path] if path else [])], cwd=ROOT, capture_output=True, text=True)
+    if out.returncode != 0 or not out.stdout:
+        pytest.skip("not a git checkout")
+    return out.stdout.split()
+
+
+def test_top_level_stays_clean():
+    top = {p.split("/")[0] for p in tracked()}
+    assert top == {".claude-plugin", ".github", ".gitignore", "LICENSE", "README.md", "examples", "skills", "tests"}
+
+
+def test_skill_folder_holds_only_what_the_skill_needs():
+    """The plugin installs this folder alone, so tests and sample videos stay out of it."""
+    inside = {p.split("/")[2] for p in tracked("skills/repo-explainer-video")}
+    assert inside == {"SKILL.md", "assets", "references", "scripts"}
+    assert {p.split("/")[1] for p in tracked("skills")} == {"repo-explainer-video"}
+
+
+def test_marketplace_points_at_the_skill():
+    market = json.loads(read(".claude-plugin/marketplace.json", ROOT))
+    assert {"name", "owner", "plugins"} <= set(market) and market["owner"].get("name")
+    for word in ("claude", "anthropic", "official"):
+        assert word not in market["name"].lower()
+    (plugin,) = market["plugins"]
+    assert plugin["name"] == frontmatter()[0]["name"]
+    assert plugin["source"].startswith("./") and ".." not in plugin["source"]
+    root = os.path.normpath(os.path.join(ROOT, plugin["source"]))
+    assert root == os.path.normpath(SKILL), "the plugin is the skill folder, so only it gets installed"
+    assert os.path.isfile(os.path.join(root, "SKILL.md"))
+    readme = read("README.md", ROOT)
+    assert f"/plugin install {plugin['name']}@{market['name']}" in readme
 
 
 def test_scripts_are_executable_python():
     for name in ("analyze_repo.py", "validate_storyboard.py", "render.py"):
-        path = os.path.join(ROOT, "scripts", name)
+        path = os.path.join(SKILL, "scripts", name)
         assert read(f"scripts/{name}").startswith("#!/usr/bin/env python3")
         if os.name == "posix":
             assert os.access(path, os.X_OK), f"{name} is not executable"
@@ -97,7 +146,7 @@ def test_template_dependencies_are_pinned_and_locked():
 
 
 def test_gitignore_keeps_outputs_out():
-    ignored = read(".gitignore").split()
+    ignored = read(".gitignore", ROOT).split()
     assert "out/" in ignored and "node_modules/" in ignored
 
 

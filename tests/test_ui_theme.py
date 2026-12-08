@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 import pytest
-from conftest import ROOT, SCRIPTS, minimal_storyboard
+from conftest import SCRIPTS, SKILL, minimal_storyboard
 
 import analyze_repo
 import ui_theme
@@ -375,7 +375,7 @@ def test_shadcn_triplet_only_where_allowed():
 
 
 def test_default_matches_the_template():
-    source = open(os.path.join(ROOT, "assets", "remotion", "src", "theme.ts"), encoding="utf-8").read()
+    source = open(os.path.join(SKILL, "assets", "remotion", "src", "theme.ts"), encoding="utf-8").read()
     block = re.search(r"DEFAULT_THEME: Theme = \{(.*?)\n\};", source, re.S).group(1)
     assert re.findall(r"#[0-9a-f]{6,8}", block) == re.findall(r"#[0-9a-f]{6,8}", json.dumps(ui_theme.DEFAULT))
     assert ui_theme.problems(ui_theme.DEFAULT) == []

@@ -1,7 +1,7 @@
 """Shared helpers for the repo-explainer-video tests.
 
-The scripts live in ../scripts and use only the standard library, so the tests
-import them directly. Run everything with:  python -m pytest
+The skill lives in ../skills/repo-explainer-video. Its scripts use only the standard
+library, so the tests import them directly. Run everything with:  python -m pytest
 """
 import json
 import os
@@ -10,7 +10,8 @@ import sys
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCRIPTS = os.path.join(ROOT, "scripts")
+SKILL = os.path.join(ROOT, "skills", "repo-explainer-video")
+SCRIPTS = os.path.join(SKILL, "scripts")
 EXAMPLES = os.path.join(ROOT, "examples")
 sys.path.insert(0, SCRIPTS)
 
