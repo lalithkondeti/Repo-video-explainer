@@ -1,0 +1,77 @@
+# Temporary: renders Hansa quick and deep from a copy of the skill folder alone (as a
+# plugin install has it, made read-only), from another working directory, and commits
+# the stills to showcase/renders for review. Removed (with showcase/) before merging.
+name: Showcase
+
+on:
+  workflow_dispatch:
+
+jobs:
+  render:
+    name: Render ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [hansa-quick, hansa-deep]
+    env:
+      SKILL: ${{ github.workspace }}/../installed/repo-explainer-video
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install the skill folder alone, read-only
+        run: |
+          mkdir -p "$SKILL"
+          cp -r skills/repo-explainer-video/. "$SKILL"
+          chmod -R a-w "$SKILL"
+      - name: Get Hansa at the storyboard's commit
+        run: |
+          git init -q "$RUNNER_TEMP/repo"
+          cd "$RUNNER_TEMP/repo"
+          git fetch -q --depth 1 https://github.com/lalithkondeti/vendor-management-system---Hansa--.git 9fc68be6f42346bc73b728bb4387db3065d0c35f
+          git checkout -q FETCH_HEAD
+      - name: Validate and render from the repo's own folder (timed)
+        working-directory: ${{ runner.temp }}/repo
+        run: |
+          python "$SKILL/scripts/validate_storyboard.py" "$GITHUB_WORKSPACE/showcase/${{ matrix.name }}.json" --repo .
+          start=$(date +%s)
+          python "$SKILL/scripts/render.py" "$GITHUB_WORKSPACE/showcase/${{ matrix.name }}.json" --repo . --frames
+          end=$(date +%s)
+          video=$(ls out/*.mp4)
+          duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$video")
+          audio=$(ffprobe -v error -select_streams a -show_entries stream=codec_name -of csv=p=0 "$video")
+          { echo "render_seconds=$((end - start))"; echo "video_seconds=$duration"; echo "video=$video audio=$audio"; } | tee out/frames/timing.txt
+          test -z "$(git status --porcelain --ignored -- . ':!out')"  # nothing written outside out/
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ runner.temp }}/repo/out/frames/
+
+  collect:
+    name: Commit the stills to showcase/renders
+    needs: render
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/download-artifact@v6
+        with:
+          path: showcase/renders
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add showcase/renders
+          git commit -q -m "Showcase stills of ${GITHUB_SHA::7} [skip ci]"
+          for i in 1 2 3; do git pull -q --rebase origin "${{ github.ref_name }}" && git push -q origin HEAD:"${{ github.ref_name }}" && break; sleep 5; done
