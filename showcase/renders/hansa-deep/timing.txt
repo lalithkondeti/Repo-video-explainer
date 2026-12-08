@@ -1,3 +1,0 @@
-render_seconds=670
-video_seconds=387.307000
-video=out/hansa-explainer.mp4 audio=aac
