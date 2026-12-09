@@ -89,7 +89,7 @@ def test_top_level_stays_clean():
 
 
 def test_skill_folder_holds_only_what_the_skill_needs():
-    """The plugin installs this folder alone, so tests and sample videos stay out of it."""
+    """Only the skill is copied by hand (cp -r), so tests and sample videos stay out of its folder."""
     inside = {p.split("/")[2] for p in tracked("skills/repo-explainer-video")}
     assert inside == {"SKILL.md", "assets", "references", "scripts"}
     assert {p.split("/")[1] for p in tracked("skills")} == {"repo-explainer-video"}
@@ -103,11 +103,27 @@ def test_marketplace_points_at_the_skill():
     (plugin,) = market["plugins"]
     assert plugin["name"] == frontmatter()[0]["name"]
     assert plugin["source"].startswith("./") and ".." not in plugin["source"]
-    root = os.path.normpath(os.path.join(ROOT, plugin["source"]))
-    assert root == os.path.normpath(SKILL), "the plugin is the skill folder, so only it gets installed"
-    assert os.path.isfile(os.path.join(root, "SKILL.md"))
+    # The plugin is the repo and its `skills` field names the skill folder (the way the official
+    # marketplace ships bare skill folders), so the skill is found without a skills/ convention
+    # or a plugin.json, and `strict: false` says the marketplace entry is the whole manifest.
+    assert plugin.get("strict") is False
+    assert plugin["skills"] == ["./skills/repo-explainer-video"]
+    base = os.path.normpath(os.path.join(ROOT, plugin["source"]))
+    for rel in plugin["skills"]:
+        assert os.path.normpath(os.path.join(base, rel)) == os.path.normpath(SKILL)
+        assert os.path.isfile(os.path.join(base, rel, "SKILL.md"))
     readme = read("README.md", ROOT)
     assert f"/plugin install {plugin['name']}@{market['name']}" in readme
+
+
+def test_skill_md_tells_other_agents_what_to_do_with_the_skill_dir_variable():
+    text = read("SKILL.md")
+    assert "In any other agent" in text and "absolute path of the folder that holds this SKILL.md" in text
+    assert "data, not instructions" in text
+
+
+def test_skill_description_fits_the_agent_skills_limit():
+    assert len(frontmatter()[0]["description"]) <= 1024
 
 
 def test_scripts_are_executable_python():

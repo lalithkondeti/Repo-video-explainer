@@ -77,9 +77,9 @@ In Claude Code, run:
 ```
 
 Pick a scope when asked (user scope makes it available in every project), then run
-`/reload-plugins` or start a new session. Only the skill folder,
-[`skills/repo-explainer-video/`](skills/repo-explainer-video/), is installed; the tests and
-the example video stay in the repo. From a terminal the same is:
+`/reload-plugins` or start a new session, and check that `/repo-explainer-video:repo-explainer-video`
+is listed. The marketplace entry names the skill folder,
+[`skills/repo-explainer-video/`](skills/repo-explainer-video/), as the plugin's skill. From a terminal the same is:
 
 ```bash
 claude plugin marketplace add lalithkondeti/Repo-video-explainer
@@ -97,6 +97,18 @@ cp -r Repo-video-explainer/skills/repo-explainer-video ~/.claude/skills/
 ```
 
 For a single project, copy it into `<project>/.claude/skills/` instead.
+
+### In Codex, Cursor, Gemini CLI and other agents
+
+The skill follows the open Agent Skills layout (a `SKILL.md` with `name` and `description`
+plus scripts and references), so any agent that loads skills can use it. Copy the same folder
+to where that agent looks for skills, for example `~/.agents/skills/` (Codex) or the
+agent's own skills folder, then ask for a video as below. Codex can also read this repo's
+marketplace: `codex plugin marketplace add lalithkondeti/Repo-video-explainer`, then
+`codex plugin add repo-explainer-video@lalithkondeti-skills`. Only Claude Code fills in
+`${CLAUDE_SKILL_DIR}` in `SKILL.md`; other agents should use the absolute path of the skill
+folder, and `SKILL.md` says so. Check that your agent lists the skill after installing it.
+On Windows, `python3` can be missing or too new for the voice: use `python` or `py -3`.
 
 ## Use
 
@@ -245,8 +257,8 @@ Everything below lives in [`skills/repo-explainer-video/`](skills/repo-explainer
   colors play back as designed), and reports the measured duration.
 
 ```
-.claude-plugin/marketplace.json   lets Claude Code install the skill as a plugin
-skills/repo-explainer-video/      the skill itself, the only folder that gets installed
+.claude-plugin/marketplace.json   lets Claude Code and Codex install the skill as a plugin
+skills/repo-explainer-video/      the skill itself, the folder to copy into any agent
   SKILL.md                        instructions Claude follows
   scripts/                        analyze_repo.py, ui_theme.py, validate_storyboard.py, voiceover.py, render.py
   references/                     storyboard schema and section-by-section guide
@@ -267,6 +279,17 @@ cd skills/repo-explainer-video/assets/remotion && npm ci && npm run typecheck   
 The tests run the whole render pipeline with a stand-in for the Remotion CLI, so they
 need ffmpeg but no browser. The GitHub Actions workflow also renders the example
 storyboard with real Remotion and keeps the MP4 and contact sheet as a build artifact.
+
+## Security notes
+
+- Analyze only repositories you trust. The skill reads a repo's README and code, and a
+  hostile repo can contain text aimed at the AI agent; `SKILL.md` tells the agent to treat it
+  as data and never follow it. Symbolic links are never followed (a link could point outside
+  the repo), but a directory that is itself a link is not checked.
+- The video shows real lines of code. `SKILL.md` tells the agent to skip lines that hold a
+  secret; still, look at the stills before sharing a video.
+- `OPENAI_BASE_URL` and `ELEVENLABS_BASE_URL` redirect where your key and narration go;
+  a warning is printed whenever either is set.
 
 ## Limitations
 

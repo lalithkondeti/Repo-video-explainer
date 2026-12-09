@@ -1,5 +1,6 @@
 """Tests for scripts/analyze_repo.py on small, hand-made repositories."""
 import json
+import os
 import subprocess
 import sys
 
@@ -207,3 +208,22 @@ def test_repo_url_comes_from_the_origin_remote(make_repo):
     assert analyze_repo.analyze(root)["repo"]["url"] is None  # no remote
     subprocess.run(["git", "-C", root, "remote", "add", "origin", "git@github.com:acme/shop.git"], check=True)
     assert analyze_repo.analyze(root)["repo"]["url"] == "https://github.com/acme/shop"
+
+
+def link_or_skip(target, link):
+    try:
+        os.symlink(target, link)
+    except (OSError, NotImplementedError, AttributeError):
+        pytest.skip("this system can't create symbolic links")
+
+
+def test_symlinks_are_never_followed(make_repo, tmp_path):
+    """A README that links to a file outside the repo must not leak that file's text."""
+    secret = tmp_path / "secret.txt"
+    secret.write_text("TOP-SECRET-TOKEN\n", encoding="utf-8")
+    repo = make_repo({"main.py": "print('hi')\n"})
+    link_or_skip(str(secret), os.path.join(repo, "README.md"))
+    assert analyze_repo.read_text(repo, "README.md") == ""
+    files, _, _ = analyze_repo.list_files(repo)
+    assert "README.md" not in files and "main.py" in files
+    assert "TOP-SECRET-TOKEN" not in json.dumps(analyze_repo.analyze(repo))

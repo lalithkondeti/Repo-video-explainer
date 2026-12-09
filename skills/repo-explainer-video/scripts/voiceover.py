@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 import urllib.request
 import wave
 from array import array
@@ -80,11 +81,21 @@ def post(url, headers, body, timeout=120):
     return data
 
 
+def api_base(var, default):
+    """The API address for a provider. $OPENAI_BASE_URL / $ELEVENLABS_BASE_URL can point it
+    elsewhere (a proxy or a test server), but the key and the narration text go to that
+    address, so say so on stderr whenever it isn't the provider's own."""
+    base = os.environ.get(var, default).rstrip("/")
+    if base != default:
+        log(f"WARNING: {var} is set; your API key and the narration text go to {base}")
+    return base
+
+
 def openai_pcm(text, voice):
     key = os.environ.get("OPENAI_API_KEY")
     if not key:
         raise RuntimeError("OPENAI_API_KEY is not set")
-    base = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+    base = api_base("OPENAI_BASE_URL", "https://api.openai.com/v1")
     body = {"model": "gpt-4o-mini-tts", "voice": voice, "input": text, "response_format": "pcm"}
     return post(base + "/audio/speech", {"Authorization": f"Bearer {key}"}, body)
 
@@ -93,8 +104,8 @@ def elevenlabs_pcm(text, voice):
     key = os.environ.get("ELEVENLABS_API_KEY")
     if not key:
         raise RuntimeError("ELEVENLABS_API_KEY is not set")
-    base = os.environ.get("ELEVENLABS_BASE_URL", "https://api.elevenlabs.io/v1").rstrip("/")
-    url = f"{base}/text-to-speech/{voice}?output_format=pcm_{RATE}"
+    base = api_base("ELEVENLABS_BASE_URL", "https://api.elevenlabs.io/v1")
+    url = f"{base}/text-to-speech/{urllib.parse.quote(voice, safe='')}?output_format=pcm_{RATE}"
     return post(url, {"xi-api-key": key}, {"text": text, "model_id": "eleven_multilingual_v2"})
 
 
@@ -108,6 +119,30 @@ def python_ok(exe):
         return False
 
 
+def python_candidates():
+    """Pythons to try for Kokoro: this one, then python3.13 ... python3.10, then plain `python`
+    and `python3` (on Windows `python3` may be a newer version than Kokoro supports, while
+    `python` is an older one that works), then the Windows launcher (`py -3.13` ... `py -3.10`)."""
+    found = [sys.executable] + [shutil.which(f"python3.{m}") for m in (13, 12, 11, 10)]
+    found += [shutil.which("python"), shutil.which("python3")]
+    launcher = shutil.which("py")
+    if launcher:
+        for m in (13, 12, 11, 10):
+            try:
+                out = subprocess.run([launcher, f"-3.{m}", "-c", "import sys; print(sys.executable)"],
+                                     capture_output=True, text=True, timeout=30).stdout.strip()
+            except (OSError, subprocess.SubprocessError):
+                continue
+            if out:
+                found.append(out.splitlines()[-1])
+    seen, keys = [], set()
+    for exe in found:  # drop empties and repeats (Windows paths differ only in case), keep the order
+        if exe and os.path.normcase(exe) not in keys:
+            keys.add(os.path.normcase(exe))
+            seen.append(exe)
+    return seen
+
+
 def kokoro_python(cache):
     """Path to a Python that can import kokoro_onnx, creating a private venv on first use."""
     if os.environ.get("KOKORO_PYTHON"):
@@ -117,8 +152,7 @@ def kokoro_python(cache):
     stamp = os.path.join(venv, ".installed")
     if os.path.exists(stamp) and open(stamp).read() == KOKORO_PIN and os.path.exists(exe):
         return exe
-    names = [sys.executable] + [shutil.which(f"python3.{m}") for m in (13, 12, 11, 10)]
-    base = next((n for n in names if n and python_ok(n)), None)
+    base = next((n for n in python_candidates() if python_ok(n)), None)
     if not base:
         raise RuntimeError("Kokoro needs Python 3.10-3.13 and none was found; install one, "
                            "or use --tts openai or --tts elevenlabs with your own key")

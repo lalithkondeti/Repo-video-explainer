@@ -4,11 +4,11 @@
   "version": "1.0.0",
   "description": "Remotion project rendered by repo-explainer-video/scripts/render.py",
   "dependencies": {
-    "@remotion/cli": "4.0.547",
+    "@remotion/cli": "4.0.549",
     "prismjs": "1.30.0",
     "react": "19.2.0",
     "react-dom": "19.2.0",
-    "remotion": "4.0.547"
+    "remotion": "4.0.549"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

@@ -90,3 +90,38 @@ def test_say_writes_a_sample_into_a_new_folder(tmp_path):
     assert r.stdout.strip() == f"{out} (2.2s)"
     with wave.open(str(out)) as w:
         assert w.getnframes() == 24000 * 2 + 6000
+
+
+def test_python_candidates_try_plain_python_and_the_windows_launcher(monkeypatch):
+    """On Windows `python3` can be too new for Kokoro while `python` or `py -3.11` works."""
+    found = {"python": "/bin/python", "python3": "/bin/python3", "python3.12": "/bin/python3.12", "py": "/bin/py"}
+    monkeypatch.setattr(voiceover.shutil, "which", lambda name: found.get(name))
+    monkeypatch.setattr(voiceover.sys, "executable", "/bin/python3")
+
+    class Done:
+        stdout = "/win/Python311/python.exe\n"
+    monkeypatch.setattr(voiceover.subprocess, "run", lambda *a, **k: Done())
+    out = voiceover.python_candidates()
+    assert out[0] == "/bin/python3"
+    assert out.count("/bin/python3") == 1  # repeats are dropped
+    assert "/bin/python3.12" in out and "/bin/python" in out and "/win/Python311/python.exe" in out
+    assert out.index("/bin/python3.12") < out.index("/bin/python")
+
+
+def test_python_candidates_survive_a_broken_launcher(monkeypatch):
+    monkeypatch.setattr(voiceover.shutil, "which", lambda name: "/bin/py" if name == "py" else None)
+    monkeypatch.setattr(voiceover.sys, "executable", "/bin/python3")
+
+    def boom(*a, **k):
+        raise OSError("no launcher")
+    monkeypatch.setattr(voiceover.subprocess, "run", boom)
+    assert voiceover.python_candidates() == ["/bin/python3"]
+
+
+def test_a_changed_api_address_is_announced(monkeypatch, capsys):
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    assert voiceover.api_base("OPENAI_BASE_URL", "https://api.openai.com/v1") == "https://api.openai.com/v1"
+    assert capsys.readouterr().err == ""
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://localhost:9/v1/")
+    assert voiceover.api_base("OPENAI_BASE_URL", "https://api.openai.com/v1") == "http://localhost:9/v1"
+    assert "WARNING" in capsys.readouterr().err

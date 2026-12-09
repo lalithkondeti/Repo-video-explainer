@@ -150,8 +150,11 @@ def posix(path):
 
 
 def read_text(root, rel, limit=MAX_READ_BYTES):
+    path = os.path.join(root, rel)
+    if os.path.islink(path):  # a link could point outside the repo (e.g. README.md -> ~/.ssh/id_rsa)
+        return ""
     try:
-        with open(os.path.join(root, rel), "rb") as f:
+        with open(path, "rb") as f:
             data = f.read(limit)
     except OSError:
         return ""
@@ -215,7 +218,7 @@ def list_files(root):
             if skipped(f):
                 continue
             try:
-                st = os.stat(os.path.join(root, f))
+                st = os.lstat(os.path.join(root, f))  # lstat: a symlink is skipped, never followed
             except OSError:  # deleted but still tracked
                 continue
             if stat.S_ISREG(st.st_mode):

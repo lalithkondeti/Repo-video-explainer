@@ -325,3 +325,15 @@ def test_watch_outs_and_recap_are_checked(small_repo, change, needle):
     change(sb)
     errors = errors_for(sb, small_repo)
     assert any(needle in e for e in errors), errors
+
+
+def test_code_is_not_read_through_a_symlink(tmp_path):
+    outside = tmp_path / "outside.txt"
+    outside.write_text("secret\n", encoding="utf-8")
+    link = tmp_path / "link.py"
+    try:
+        os.symlink(str(outside), str(link))
+    except (OSError, NotImplementedError, AttributeError):
+        pytest.skip("this system can't create symbolic links")
+    assert vs.read_lines(str(link)) is False
+    assert vs.read_lines(str(outside)) == ["secret"]

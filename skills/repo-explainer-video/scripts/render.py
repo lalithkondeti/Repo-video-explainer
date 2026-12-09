@@ -177,7 +177,10 @@ def add_code(sb, repo):
                 continue
             if not repo:
                 sys.exit(f"error: the {s['id']} section shows code from {code['path']}; pass --repo so it can be read")
-            with open(os.path.join(repo, code["path"]), encoding="utf-8") as f:
+            path = os.path.join(repo, code["path"])
+            if os.path.islink(path):  # never read through a link: it could point outside the repo
+                sys.exit(f"error: {code['path']} is a symbolic link; show the file it points to inside the repo instead")
+            with open(path, encoding="utf-8") as f:
                 lines = f.read().splitlines()
             code["lines"] = lines[code["from"] - 1:code["to"]]
             ext = os.path.splitext(code["path"])[1].lower()

@@ -225,6 +225,8 @@ def read_lines(path):
     """Lines of a UTF-8 text file; None if it doesn't exist, False if it isn't text."""
     if not os.path.isfile(path):
         return None
+    if os.path.islink(path):  # never read through a link: it could point outside the repo
+        return False
     try:
         with open(path, encoding="utf-8") as f:
             text = f.read()
